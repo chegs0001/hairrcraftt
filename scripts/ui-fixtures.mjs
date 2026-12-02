@@ -29,9 +29,9 @@ const categories = [
   { id: uid(102), name: 'Hair Color - Global', gender: 'women', sort: 2 },
 ]
 const services = [
-  { id: ids.svc1, category_id: uid(100), name: 'Haircut', gender: 'men', standard_price: 25000, prime_price: null, unit_label: null, price_hint: null, is_package: false, active: true, sort: 0 },
-  { id: ids.svc2, category_id: uid(101), name: 'CleanUp', gender: 'both', standard_price: 60000, prime_price: 48000, unit_label: null, price_hint: null, is_package: false, active: true, sort: 1 },
-  { id: ids.svc3, category_id: uid(102), name: 'Base Shade', gender: 'women', standard_price: null, prime_price: null, unit_label: null, price_hint: '₹2,500 onwards', is_package: false, active: true, sort: 2 },
+  { id: ids.svc1, category_id: uid(100), name: 'Haircut', gender: 'men', standard_price: 25000, prime_price: null, min_price: null, unit_label: null, price_hint: null, is_package: false, active: true, sort: 0 },
+  { id: ids.svc2, category_id: uid(101), name: 'CleanUp', gender: 'both', standard_price: 60000, prime_price: 48000, min_price: null, unit_label: null, price_hint: null, is_package: false, active: true, sort: 1 },
+  { id: ids.svc3, category_id: uid(102), name: 'Global Color - Base Shade', gender: 'women', standard_price: null, prime_price: null, min_price: 250000, unit_label: null, price_hint: '₹2,500 onwards', is_package: false, active: true, sort: 2 },
 ]
 const products = [{ id: ids.prod1, name: 'L\'Oreal Shampoo 250ml', sku: 'LS250', selling_price: 55000, prime_price: 49500, low_stock_at: 2, active: true }]
 const lineStaff = (s) => [{ staff_id: s, share: 1 }]
@@ -94,5 +94,14 @@ export const rpc = {
     categories: [{ category: 'Facial', amount: 6200000 }, { category: 'Haircut', amount: 4100000 }, { category: 'Hair Color - Global', amount: 3900000 }],
     top_services: [{ name: 'Haircut', count: 42, amount: 1050000 }, { name: 'CleanUp', count: 21, amount: 1008000 }] },
   report: [{ bill_no: 'HC1-000042', date: today, salon: 'HC1', client: 'Meera Nair', services: 'Haircut, CleanUp', staff: 'Riya Sharma', subtotal: 1120, discount: 0, total_payable: 1120, cash: 1000, gpay: 0, due_left: 120 }],
+  my_day: { date: today, kind: 'work', shift_start: '11:00', shift_end: '20:00', grace_minutes: 15, overtime_block_minutes: 30, overtime_max_minutes: 60, day_rate: 44444,
+    today: { date: today, in_at: `${today}T11:25:00+05:30`, out_at: null, status: 'open', short_minutes: 0, auto_closed: false, shift_start: '11:00', shift_end: '20:00',
+      late_minutes: 25, late_cut_minutes: 10, late_cut: 823, overtime_ok: true, overtime_after: `${today}T20:25:00+05:30`, overtime_minutes: 0, overtime_pending: null, cut: null },
+    month: { absent: 1, half: 0, extra: 0, short_minutes: 45, late_days: 4, cut: 48148, extra_pay: 0, overtime_minutes: 60, overtime_pending_minutes: 30, overtime_pay: 4938 } },
+  pending_requests: [
+    { id: uid(120), kind: 'overtime', date: today, payload: { minutes: 30, out_at: `${today}T20:41:00+05:30`, shift_end: '20:00' }, reason: null, created_at: now, staff_id: ids.riya, staff_name: 'Riya Sharma', salon: 'HC1', requested_by: null },
+    { id: uid(121), kind: 'shift', date: today, payload: { start: '10:00', end: '19:00', from_start: '11:00', from_end: '20:00' }, reason: 'Morning appointments', created_at: now, staff_id: ids.aman, staff_name: 'Aman Gupta', salon: 'HC1', requested_by: 'Dee Kapoor' },
+    { id: uid(122), kind: 'attendance', date: today, payload: { in: '11:00', out: '20:00', from_in: '11:40', from_out: null }, reason: 'Phone battery died', created_at: now, staff_id: ids.aman, staff_name: 'Aman Gupta', salon: 'HC1', requested_by: 'Dee Kapoor' },
+  ],
   check_in: [], close_bill: [],
 }

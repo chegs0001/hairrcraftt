@@ -44,7 +44,7 @@ export default function ServicesAdmin() {
                   <span className="shrink-0 text-right text-sm">
                     {s.standard_price !== null
                       ? <>{rupees(s.standard_price)}{s.unit_label && <span className="text-gray-400"> /{s.unit_label}</span>}{s.prime_price !== null && <span className="block text-xs text-violet-700">Prime {rupees(s.prime_price)}</span>}</>
-                      : <span className="text-gray-500">{s.price_hint ?? 'Open price'}</span>}
+                      : <span className="text-gray-500">{s.price_hint ?? 'Open price'}{s.min_price != null && <span className="block text-xs">Min {rupees(s.min_price)}</span>}</span>}
                   </span>
                 </button>
               ))}
@@ -79,6 +79,7 @@ function ServiceForm({ service, categories, onDone }: { service: Service | null;
   const [open, setOpen] = useState(service ? service.standard_price === null : false)
   const [price, setPrice] = useState(service?.standard_price != null ? String(service.standard_price / 100) : '')
   const [prime, setPrime] = useState(service?.prime_price != null ? String(service.prime_price / 100) : '')
+  const [min, setMin] = useState(service?.min_price != null ? String(service.min_price / 100) : '')
   const [hint, setHint] = useState(service?.price_hint ?? '')
   const [unit, setUnit] = useState(service?.unit_label ?? '')
   const [active, setActive] = useState(service?.active ?? true)
@@ -102,6 +103,7 @@ function ServiceForm({ service, categories, onDone }: { service: Service | null;
         category_id: cat, name: name.trim(), gender, active,
         standard_price: open ? null : toPaise(Number(price)),
         prime_price: open || prime === '' ? null : toPaise(Number(prime)),
+        min_price: !open || min === '' ? null : toPaise(Number(min)),
         price_hint: hint.trim() || null, unit_label: unit.trim() || null,
       }
       const { error } = service
@@ -142,6 +144,12 @@ function ServiceForm({ service, categories, onDone }: { service: Service | null;
         <input type="checkbox" className="size-6" checked={open} onChange={(e) => setOpen(e.target.checked)} />
         No fixed price: staff type the amount when billing
       </label>
+      {open && (
+        <label className="block text-sm">Minimum price (₹)
+          <input className={inputCls} inputMode="decimal" placeholder="Recommended" value={min} onChange={(e) => setMin(e.target.value.replace(/[^\d.]/g, ''))} />
+          <span className="mt-1 block text-xs text-gray-500">Charging less than this needs a reason and shows up in Flags.</span>
+        </label>
+      )}
       {!open && (
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm">Price (₹)
@@ -216,7 +224,8 @@ function ImportSheet({ open, onClose, categories, services }: { open: boolean; o
       for (const r of parsed.rows) {
         const cat = findCat(r.category, r.gender)!
         const existing = services.find((s) => s.category_id === cat.id && s.name.toLowerCase() === r.name.toLowerCase())
-        const fields = { standard_price: r.price, prime_price: r.prime, price_hint: r.hint, gender: r.gender, active: true }
+        // a blank Minimum leaves any minimum already set in place
+        const fields = { standard_price: r.price, prime_price: r.prime, price_hint: r.hint, gender: r.gender, active: true, ...(r.min !== null && { min_price: r.min }) }
         if (existing) {
           const { error } = await supabase.from('services').update(fields).eq('id', existing.id)
           if (error) throw new Error(`Line ${r.line}: ${error.message}`)
@@ -242,9 +251,9 @@ function ImportSheet({ open, onClose, categories, services }: { open: boolean; o
     <Sheet open={open} onClose={onClose} title="Import services">
       <div className="space-y-3">
         <p className="text-sm text-gray-600">Paste rows from Excel or Google Sheets, one service per line:</p>
-        <div className="rounded-xl bg-gray-50 p-3 font-mono text-xs leading-relaxed">Category · Service · For · Price · Prime price · Note</div>
+        <div className="rounded-xl bg-gray-50 p-3 font-mono text-xs leading-relaxed">Category · Service · For · Price · Prime price · Note · Minimum</div>
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-gray-500">
-          <li>For is men, women or both. Leave Price empty for an open price.</li>
+          <li>For is men, women or both. Leave Price empty for an open price, and put the lowest allowed amount in Minimum.</li>
           <li>A service that already exists in that category is updated, not duplicated.</li>
           <li>New categories are created automatically.</li>
         </ul>

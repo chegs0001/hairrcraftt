@@ -35,8 +35,13 @@ export default function Attendance() {
   const fail = (e: Error) => setMsg(e.message)
 
   const correct = useMutation({
-    mutationFn: () => rpc('correct_attendance', { p_staff: fixing!.staff_id, p_date: date, p_in: inT, p_out: outT || null, p_reason: reason }),
-    onSuccess: () => { setFixing(null); setReason(''); void refresh() }, onError: fail,
+    mutationFn: () => rpc<unknown>('correct_attendance', { p_staff: fixing!.staff_id, p_date: date, p_in: inT, p_out: outT || null, p_reason: reason }),
+    onSuccess: (a) => {
+      setFixing(null); setReason('')
+      setMsg(a ? 'Attendance corrected.' : 'Correction sent to the admin for approval. It changes once they approve it.')
+      void refresh()
+    },
+    onError: fail,
   })
   const markLeave = useMutation({
     mutationFn: async (r: GridRow) => {

@@ -1,5 +1,6 @@
 // Parses pasted rows (from Excel/Sheets or a CSV) into services.
-// Columns: Category, Service, For (men/women/both), Price, Prime price, Note. Price blank = open price.
+// Columns: Category, Service, For (men/women/both), Price, Prime price, Note, Minimum.
+// Price blank = open price; Minimum (optional) only applies to open prices.
 export type Gender = 'men' | 'women' | 'both'
 
 export interface ImportRow {
@@ -10,6 +11,7 @@ export interface ImportRow {
   price: number | null   // paise; null = open price
   prime: number | null   // paise
   hint: string | null
+  min: number | null     // paise; open prices only
 }
 export interface ParseResult { rows: ImportRow[]; errors: { line: number; message: string }[] }
 
@@ -55,7 +57,7 @@ export function parseServiceRows(text: string): ParseResult {
     if (!raw.trim()) return
     const c = split(raw, delim)
     if (idx === 0 && /^category$/i.test(c[0])) return          // header row
-    const [category = '', name = '', forWho = '', priceRaw = '', primeRaw = '', note = ''] = c
+    const [category = '', name = '', forWho = '', priceRaw = '', primeRaw = '', note = '', minRaw = ''] = c
     if (!category || !name) return void errors.push({ line, message: 'Category and service name are both needed' })
     const g = gender(forWho)
     if (!g) return void errors.push({ line, message: `"${forWho}" is not men, women or both` })
@@ -63,15 +65,18 @@ export function parseServiceRows(text: string): ParseResult {
     const prime = money(primeRaw)
     if (price === 'bad') return void errors.push({ line, message: `Price "${priceRaw}" is not a number` })
     if (prime === 'bad') return void errors.push({ line, message: `Prime price "${primeRaw}" is not a number` })
+    const min = money(minRaw)
+    if (min === 'bad') return void errors.push({ line, message: `Minimum "${minRaw}" is not a number` })
+    if (min !== null && price !== null) return void errors.push({ line, message: 'A minimum is only for services without a fixed price' })
     if (prime !== null && price === null) return void errors.push({ line, message: 'A prime price needs a normal price too' })
     if (prime !== null && price !== null && prime > price) return void errors.push({ line, message: 'Prime price is higher than the normal price' })
-    rows.push({ line, category, name, gender: g, price, prime, hint: note || null })
+    rows.push({ line, category, name, gender: g, price, prime, hint: note || null, min })
   })
   return { rows, errors }
 }
 
 export const TEMPLATE_CSV = [
-  'Category,Service,For,Price,Prime price,Note',
-  'Hair Treatment,Scalp Detox,both,1200,1080,',
-  'Hair Color - Global,Fashion Shade,women,,,"4,000 onwards"',
+  'Category,Service,For,Price,Prime price,Note,Minimum',
+  'Hair Treatment,Scalp Detox,both,1200,1080,,',
+  'Hair Color - Global,Global Color - Fashion Shade,women,,,"4,000 onwards",4000',
 ].join('\n')

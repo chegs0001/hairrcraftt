@@ -417,16 +417,34 @@ describe('attendance', () => {
     assert.equal(a.status, 'absent')     // checked out seconds after checking in
   })
 
-  test('daily status rules (9 h required, 15 min grace, half-day, extra day)', async () => {
-    assert.deepEqual(await status(0, 540, workDate), ['present', 0])
-    assert.deepEqual(await status(0, 530, workDate), ['present', 0])        // 10 min short, inside grace
-    assert.deepEqual(await status(0, 480, workDate), ['present_short', 45]) // 60 short - 15 grace
-    assert.deepEqual(await status(0, 270, workDate), ['present_short', 255])
+  test('daily rules: 15 free minutes then every late minute cut; early leaving in 15-min blocks; half day; extra day', async () => {
+    assert.deepEqual(await status(0, 540, workDate), ['present', 0])        // 11:00–20:00
+    assert.deepEqual(await status(0, 530, workDate), ['present_short', 15]) // left 10 min early: one 15-min block
+    assert.deepEqual(await status(0, 520, workDate), ['present_short', 30]) // 20 min early: two blocks
+    assert.deepEqual(await status(0, 480, workDate), ['present_short', 60]) // 60 min early: four blocks
     assert.deepEqual(await status(0, 200, workDate), ['half_day', 0])
     assert.deepEqual(await status(0, 100, workDate), ['absent', 0])
     assert.deepEqual(await status(0, 300, offDate), ['extra_day', 0])       // worked on weekly off
     assert.deepEqual(await status(0, 150, offDate), ['extra_half', 0])
     assert.deepEqual(await status(0, 60, offDate), ['off', 0])
+  })
+
+  test('late arrival and overtime: 15 free minutes; overtime in 30-min blocks up to 1 hour, after making up any late time', async () => {
+    await as(null)
+    const calc = async (inT, outT) => {
+      const [r] = await sql(`select * from attendance_calc($1, $2::date, ($2::date + $3::time) at time zone 'Asia/Kolkata',
+                                                           ($2::date + $4::time) at time zone 'Asia/Kolkata')`, [ids.s_riya, workDate, inT, outT])
+      return [r.status, r.short_minutes, r.overtime_minutes]
+    }
+    assert.deepEqual(await calc('11:15', '20:00'), ['present', 0, 0])          // inside the 15 free minutes
+    assert.deepEqual(await calc('11:25', '20:00'), ['present_short', 10, 0])   // 10 minutes after the free 15
+    assert.deepEqual(await calc('11:25', '19:50'), ['present_short', 25, 0])   // 10 late + one early block
+    assert.deepEqual(await calc('11:00', '20:29'), ['present', 0, 0])          // under 30 min: no overtime
+    assert.deepEqual(await calc('11:00', '20:31'), ['present', 0, 30])
+    assert.deepEqual(await calc('11:10', '21:05'), ['present', 0, 30])         // 10 min made up first, 55 extra
+    assert.deepEqual(await calc('11:00', '22:30'), ['present', 0, 60])         // capped at 1 hour
+    assert.deepEqual(await calc('11:20', '21:00'), ['present_short', 5, 30])   // late cut stays; 40 min extra after making up 20
+    assert.deepEqual(await calc('11:25', '20:50'), ['present_short', 10, 0])   // only 25 min after 20:25: no overtime yet
   })
 
   test('grid shows present, off, holiday, leave and absent days', async () => {
@@ -447,8 +465,8 @@ describe('attendance', () => {
     await as('mgr')
     await fails(() => sql(`select correct_attendance($1, business_date()-2, '11:00','20:00','')`, [ids.s_dee]), /reason/)
     const a = (await sql(`select * from correct_attendance($1, business_date()-2, '11:00','19:00','Phone died')`, [ids.s_dee]))[0]
-    assert.equal(a.status, 'present_short')           // 8 h = 60 min short, 45 beyond grace
-    assert.equal(a.short_minutes, 45)
+    assert.equal(a.status, 'present_short')           // left an hour early: four 15-min blocks
+    assert.equal(a.short_minutes, 60)
     await as(null)
     assert.ok((await sql(`select count(*)::int c from flags where type='attendance_corrected'`))[0].c >= 2)
   })
@@ -877,7 +895,14 @@ describe('roles: admin > manager > staff', () => {
     await as('max')
     assert.equal((await sql(`select status from void_bill($1,'Manager voided')`, [b.id]))[0].status, 'void')
     await sql(`select adjust_due($1, 100, 'Small write-off')`, [c.id])
-    assert.equal((await sql(`select status from correct_attendance($1, business_date()-4, '11:00','20:00','Manager fix')`, [ids.s_riya]))[0].status, 'present')
+    // a manager's correction waits for the admin
+    assert.equal((await sql(`select status from correct_attendance($1, business_date()-4, '11:00','20:00','Manager fix')`, [ids.s_riya]))[0].status, null)
+    const req = (await sql(`select id, kind from change_requests where staff_id=$1 and status='pending' and kind='attendance'`, [ids.s_riya]))[0]
+    assert.ok(req)
+    await as('mgr')
+    await sql(`select decide_request($1, true, null)`, [req.id])
+    assert.equal((await sql(`select status from attendance where staff_id=$1 and date=business_date()-4`, [ids.s_riya]))[0].status, 'present')
+    await as('max')
     await sql(`select add_stock($1,$2,3,'purchase',null)`, [ids.HC1, prod])
     // close a day as admin, then reopen it as a manager
     await as('mgr')
@@ -887,16 +912,35 @@ describe('roles: admin > manager > staff', () => {
     assert.equal((await sql(`select status from reopen_day($1, business_date(), 'Manager reopened')`, [ids.HC2]))[0].status, 'reopened')
   })
 
-  test('manager sets the weekly off through the safe function, without touching the salary', async () => {
+  test('a manager\'s weekly-off and shift changes wait for admin approval; the admin\'s apply at once', async () => {
     await as('max')
     const before = (await sql(`select * from staff_schedule() where staff_id=$1`, [ids.s_riya]))[0]
     const day = (Number(before.weekly_off_day) + 1) % 7
-    await sql(`select set_weekly_off($1,$2)`, [ids.s_riya, day])
-    assert.equal(Number((await sql(`select weekly_off_day from staff_schedule() where staff_id=$1`, [ids.s_riya]))[0].weekly_off_day), day)
+    assert.equal((await sql(`select set_weekly_off($1,$2) r`, [ids.s_riya, day]))[0].r, 'requested')
+    assert.equal(Number((await sql(`select weekly_off_day from staff_schedule() where staff_id=$1`, [ids.s_riya]))[0].weekly_off_day), Number(before.weekly_off_day))
+    assert.equal((await sql(`select set_shift($1,'10:00','19:00','Morning rush') r`, [ids.s_riya]))[0].r, 'requested')
+    await fails(() => sql(`update staff set shift_start='09:00' where id=$1`, [ids.s_riya]), /admin approval/)
+    assert.equal((await sql(`select to_char(shift_start,'HH24:MI') t from staff where id=$1`, [ids.s_riya]))[0].t, '11:00')
+    await fails(() => sql(`select pending_requests()`), /Admins only/)
+    await fails(() => sql(`select decide_request(gen_random_uuid(), true, null)`), /Admins only/)
+
     await as('mgr')
+    const pend = (await sql(`select pending_requests() j`))[0].j.filter((r) => r.staff_id === ids.s_riya)
+    const wo = pend.find((r) => r.kind === 'weekly_off'), sh = pend.find((r) => r.kind === 'shift')
+    assert.equal(wo.requested_by, 'Max')
+    assert.equal(sh.payload.start, '10:00')
+    await sql(`select decide_request($1, true, null)`, [wo.id])
+    await sql(`select decide_request($1, false, 'Keep 11 to 8')`, [sh.id])
+    await fails(() => sql(`select decide_request($1, true, null)`, [sh.id]), /already handled/)
+    assert.equal(Number((await sql(`select weekly_off_day from staff_schedule() where staff_id=$1`, [ids.s_riya]))[0].weekly_off_day), day)
+    assert.equal((await sql(`select to_char(shift_start,'HH24:MI') t from staff where id=$1`, [ids.s_riya]))[0].t, '11:00')
     assert.equal(Number((await sql(`select monthly_salary from staff_terms where staff_id=$1 order by effective_from desc limit 1`, [ids.s_riya]))[0].monthly_salary), 1200000)  // salary carried over unchanged
+    // admin changes apply straight away
+    assert.equal((await sql(`select set_shift($1,'11:00','20:00') r`, [ids.s_riya]))[0].r, 'unchanged')
+    assert.equal((await sql(`select set_weekly_off($1,$2) r`, [ids.s_riya, Number(before.weekly_off_day)]))[0].r, 'applied')
     await as('riya')
     await fails(() => sql(`select set_weekly_off($1,2)`, [ids.s_riya]), /Managers only/)
+    await fails(() => sql(`select set_shift($1,'10:00','19:00')`, [ids.s_riya]), /Managers only/)
   })
 
   test('manager can approve a new person, but only an admin changes roles, deactivates or sets dates', async () => {
@@ -948,5 +992,136 @@ describe('catalogue editing', () => {
     assert.equal((await sql(`select count(*)::int c from services where name='Scalp Detox'`))[0].c, 1)      // staff can read it
     await fails(() => sql(`insert into services(category_id,name,gender) values ($1,'Sneaky','both')`, [cat.id]), /row-level security/)
     assert.equal((await sql(`update services set standard_price = 1 returning id`)).length, 0)
+  })
+})
+
+describe('minimum prices, clear names and add-ons', () => {
+  test('every range or "onwards" service has a minimum; names no longer repeat; add-ons exist', async () => {
+    await as(null)
+    const n = async (w) => Number((await sql(`select count(*) from services where ${w}`))[0].count)
+    assert.equal(await n(`min_price is not null`), 14)
+    assert.equal(await n(`name='Botox - Mid Length' and min_price=550000 and price_hint is not null`), 1)
+    assert.equal(await n(`name='Global Color - Fashion Shade' and min_price=400000`), 1)
+    // men's and women's versions may share a name (Kids Haircut, O3 Bridal Glow Facial); within one gender, names are unique
+    const dups = await sql(`select lower(name) n, gender from services where not is_package group by 1, 2 having count(*) > 1`)
+    assert.deepEqual(dups, [])
+    assert.equal(await n(`name in ('Hairwash Add-on','Oiled Hair Add-on')`), 2)
+    assert.equal(Number((await sql(`select count(*) from service_categories where name='Enhancements'`))[0].count), 1)   // left as it is
+  })
+
+  test('open price below the minimum needs a reason and is flagged by the shortfall; at or above it is not', async () => {
+    await as('mgr')
+    const cat = (await sql(`select category_id from services where id=$1`, [ids.svc500]))[0].category_id
+    const svc = (await sql(`insert into services(category_id,name,min_price) values ($1,'TOpen',550000) returning id`, [cat]))[0].id
+    await as('riya')
+    const c = (await sql(`insert into clients(phone,name) values ('7777777790','Minnie') returning id`))[0]
+    const v = await newVisit('riya', c.id)
+    await fails(() => sql(`select * from add_line($1,$2,1,$3,null)`, [v.id, svc, 300000]), /below the minimum/)
+    const low = (await sql(`select * from add_line($1,$2,1,$3,'Regular client')`, [v.id, svc, 300000]))[0]
+    assert.equal(low.flagged, true)
+    assert.equal(Number(low.list_price), 550000)
+    const ok = (await sql(`select * from add_line($1,$2,1,$3,null)`, [v.id, svc, 600000]))[0]
+    assert.equal(ok.flagged, false)
+    // editing the open-price line: down to the minimum is fine, below it needs a reason
+    const edited = (await sql(`select * from update_line($1,1,$2,null)`, [ok.id, 550000]))[0]
+    assert.equal(edited.flagged, false)
+    await fails(() => sql(`select * from update_line($1,1,$2,null)`, [ok.id, 500000]), /reason/)
+    await as(null)
+    const f = await sql(`select amount from flags where ref_id=$1`, [low.id])
+    assert.equal(Number(f[0].amount), 250000)
+    await as('riya')
+    await sql(`select cancel_visit($1,'test done')`, [v.id])
+  })
+})
+
+describe('my day: lateness and pay cuts', () => {
+  before(async () => {
+    await signup('lou', 'lou@gmail.com')
+    await as(null)
+    await db.query(`update staff set status='active', branch_id=$1, name='Lou', joined_on=business_date()-5 where email='lou@gmail.com'`, [ids.HC1])
+    ids.s_lou = (await sql(`select id from staff where email='lou@gmail.com'`))[0].id
+    await sql(`insert into staff_terms(staff_id,monthly_salary,weekly_off_day,effective_from)
+               values ($1, 900000, (extract(dow from business_date())::int + 3) % 7, business_date()-5)`, [ids.s_lou])
+    await as('mgr')
+    await sql(`select correct_attendance($1, business_date(), '11:25', null, 'Test: open check-in')`, [ids.s_lou])
+  })
+
+  test('checked in 25 min late: shows the late minutes, the minutes cut and when overtime starts', async () => {
+    await as(null)
+    const dr = Number((await sql(`select 900000.0 / payroll_expected_days($1, $2, date_trunc('month', business_date())::date,
+                                   (date_trunc('month', business_date()) + interval '1 month - 1 day')::date) v`, [ids.s_lou, ids.HC1]))[0].v)
+    await as('lou')
+    const r = (await sql(`select my_day() j`))[0].j
+    assert.equal(r.kind, 'work')
+    assert.equal(r.shift_start, '11:00')
+    assert.equal(r.today.late_minutes, 25)
+    assert.equal(r.today.late_cut_minutes, 10)                                 // 25 late, the first 15 free
+    assert.equal(r.today.late_cut, Math.round(dr / 540 * 10))
+    assert.equal(r.today.overtime_ok, true)
+    const otAfter = (await sql(`select to_char($1::timestamptz at time zone 'Asia/Kolkata','HH24:MI') t`, [r.today.overtime_after]))[0].t
+    assert.equal(otAfter, '20:25')                                             // makes up the 25 late minutes first
+    assert.equal(r.today.shift_end, '20:00')
+    assert.equal(r.day_rate, Math.round(dr))
+    assert.ok(r.month.late_days >= 1)
+    const m = r.month
+    assert.equal(m.cut, Math.round(dr * (m.absent + 0.5 * m.half) + dr / 540 * m.short_minutes))
+  })
+
+  test('after checking out, the day shows its own cut (absent = one day rate)', async () => {
+    await as('riya')                       // Riya checked in and out seconds apart earlier today
+    const r = (await sql(`select my_day() j`))[0].j
+    assert.equal(r.today.status, 'absent')
+    assert.equal(r.today.cut, r.day_rate)
+  })
+
+  test('no salary set: minutes are shown but no amounts', async () => {
+    await as('aman')
+    const r = (await sql(`select my_day() j`))[0].j
+    assert.equal(r.day_rate, null)
+    assert.equal(r.month.cut, null)
+  })
+})
+
+describe('overtime approval and pay', () => {
+  test('overtime raised at check-out waits for the admin; approving it adds the minutes to that day', async () => {
+    await as(null)
+    const day = (await sql(`select to_char(business_date()-1,'YYYY-MM-DD') d`))[0].d
+    await as('mgr')
+    await sql(`select correct_attendance($1, $2::date, '11:00', '20:00', 'Test day')`, [ids.s_lou, day])
+    await as(null)                          // what check_out raises when someone stays past shift end
+    const req = (await sql(`insert into change_requests(kind, staff_id, date, payload) values ('overtime',$1,$2,'{"minutes":30}') returning id`, [ids.s_lou, day]))[0]
+    await fails(() => sql(`insert into change_requests(kind, staff_id, date, payload) values ('overtime',$1,$2,'{"minutes":60}')`, [ids.s_lou, day]), /unique|duplicate/)
+    await as('lou')
+    assert.equal((await sql(`select count(*)::int c from change_requests where id=$1`, [req.id]))[0].c, 1)   // they can see their own request
+    assert.equal((await sql(`select my_day() j`))[0].j.month.overtime_pending_minutes, 30)
+    await as('mgr')
+    const listed = (await sql(`select pending_requests() j`))[0].j.find((r) => r.id === req.id)
+    assert.equal(listed.staff_name, 'Lou')
+    await sql(`select decide_request($1, true, null)`, [req.id])
+    await as(null)
+    assert.equal((await sql(`select overtime_minutes from attendance where staff_id=$1 and date=$2`, [ids.s_lou, day]))[0].overtime_minutes, 30)
+    await as('lou')
+    const m = (await sql(`select my_day() j`))[0].j.month
+    assert.equal(m.overtime_minutes, 30)
+    assert.equal(m.overtime_pending_minutes, 0)
+  })
+
+  test('an admin correction with a late check-out counts the overtime at once and replaces a pending request', async () => {
+    await as(null)
+    const day = (await sql(`select to_char(business_date()-2,'YYYY-MM-DD') d`))[0].d
+    const req = (await sql(`insert into change_requests(kind, staff_id, date, payload) values ('overtime',$1,$2,'{"minutes":30}') returning id`, [ids.s_lou, day]))[0]
+    await as('mgr')
+    const a = (await sql(`select * from correct_attendance($1, $2::date, '11:05', '21:10', 'Stayed for a bride')`, [ids.s_lou, day]))[0]
+    assert.equal(a.overtime_minutes, 60)
+    assert.equal((await sql(`select status from change_requests where id=$1`, [req.id]))[0].status, 'replaced')
+  })
+
+  test('payroll pays approved overtime at the normal rate', async () => {
+    await as(null)
+    const r = (await sql(`select * from payroll_math(1200000, 27, 27, 0, 0, 0, 0, 0, 0, 0, 60)`))[0]
+    assert.equal(Number(r.overtime_pay), Math.round(1200000 / 27 / 9))    // one hour at day rate / 9
+    assert.equal(Number(r.base_pay), Math.round(1200000 + 1200000 / 27 / 9))
+    const old = (await sql(`select * from payroll_math(1200000, 27, 27, 2, 0, 1, 90, 60000, 200000, 0)`))[0]   // old 10-argument call still works
+    assert.equal(Number(old.net_pay), 1008100)
   })
 })

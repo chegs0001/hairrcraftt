@@ -14,6 +14,7 @@ export default function StaffPage() {
   const { isAdmin } = useAuth()
   const [editing, setEditing] = useState<Staff | null>(null)
   const [adding, setAdding] = useState(false)
+  const [notice, setNotice] = useState('')
 
   const staff = useQuery({
     queryKey: ['staff'],
@@ -52,7 +53,8 @@ export default function StaffPage() {
         terms={editing ? currentTerms(editing.id) : undefined}
         offDay={editing ? offDayOf(editing.id) : null}
         isAdmin={isAdmin}
-        onDone={() => {
+        onDone={(msg?: string) => {
+          setNotice(msg ?? '')
           setEditing(null)
           setAdding(false)
           void qc.invalidateQueries({ queryKey: ['staff'] })
@@ -68,6 +70,7 @@ export default function StaffPage() {
 
   return (
     <Screen title="Staff" back={back}>
+      {notice && <p className="rounded-xl bg-violet-50 p-3 text-sm text-violet-800">{notice}</p>}
       {pending.length > 0 && (
         <div className="space-y-2">
           <h2 className="font-semibold text-amber-700">Waiting for approval</h2>
@@ -123,7 +126,7 @@ export default function StaffPage() {
 }
 
 function StaffForm({ staff, branches, terms, offDay: currentOff, isAdmin, onDone }: {
-  staff: Staff | null; branches: Branch[]; terms?: StaffTerms; offDay: number | null; isAdmin: boolean; onDone: () => void
+  staff: Staff | null; branches: Branch[]; terms?: StaffTerms; offDay: number | null; isAdmin: boolean; onDone: (msg?: string) => void
 }) {
   const [email, setEmail] = useState(staff?.email ?? '')
   const [name, setName] = useState(staff?.name ?? '')
@@ -141,9 +144,12 @@ function StaffForm({ staff, branches, terms, offDay: currentOff, isAdmin, onDone
   const save = useMutation({
     mutationFn: async () => {
       // Managers approve and schedule. Roles, dates and deactivation belong to admins (the database enforces it too).
+      // A manager's change to an existing person's shift or weekly off is sent to the admin for approval.
+      const directShift = isAdmin || !staff || staff.status === 'pending'
+      const shiftChanged = !!staff && (staff.shift_start.slice(0, 5) !== shiftStart || staff.shift_end.slice(0, 5) !== shiftEnd)
       const row = {
         email: email.trim().toLowerCase(), name: name.trim(), phone: phone.trim() || null,
-        branch_id: branchId || null, shift_start: shiftStart, shift_end: shiftEnd,
+        branch_id: branchId || null, ...(directShift ? { shift_start: shiftStart, shift_end: shiftEnd } : {}),
         status: isAdmin ? ('active' as const) : staff && staff.status !== 'pending' ? staff.status : ('active' as const),
         ...(isAdmin ? {
           role: level === 'member' ? 'member' : 'manager', is_admin: level === 'admin',
@@ -160,8 +166,12 @@ function StaffForm({ staff, branches, terms, offDay: currentOff, isAdmin, onDone
         id = data.id
       }
       if (!isAdmin) {
-        if (id && offDay !== currentOff) await rpc('set_weekly_off', { p_staff: id, p_day: offDay })
-        return
+        const sent: string[] = []
+        if (id && !directShift && shiftChanged
+          && await rpc<string>('set_shift', { p_staff: id, p_start: shiftStart, p_end: shiftEnd }) === 'requested') sent.push('shift')
+        if (id && offDay !== currentOff
+          && await rpc<string>('set_weekly_off', { p_staff: id, p_day: offDay }) === 'requested') sent.push('weekly off')
+        return sent.length ? `The ${sent.join(' and ')} change for ${name.trim() || email} was sent to the admin for approval.` : undefined
       }
       const paise = toPaise(Number(salary || 0))
       const changed = !terms || terms.monthly_salary !== paise || terms.weekly_off_day !== offDay
@@ -173,12 +183,12 @@ function StaffForm({ staff, branches, terms, offDay: currentOff, isAdmin, onDone
         if (error) throw error
       }
     },
-    onSuccess: onDone,
+    onSuccess: (msg) => onDone(msg ?? undefined),
     onError: (e: Error) => setError(e.message),
   })
 
   return (
-    <Screen title={staff ? 'Edit staff' : 'Add staff'} back={<BackButton onClick={onDone} />}>
+    <Screen title={staff ? 'Edit staff' : 'Add staff'} back={<BackButton onClick={() => onDone()} />}>
       <label className="block text-sm">Gmail
         <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!!staff} />
       </label>

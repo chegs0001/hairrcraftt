@@ -33,6 +33,9 @@ export default function AddService({ open, onClose, visitId, clientId, isPrime }
   })
 
   const catName = (id: string) => cat.data?.categories.find((c) => c.id === id)?.name ?? ''
+  const priceLabel = (s: Service) =>
+    s.standard_price !== null ? rupees(isPrime && s.prime_price !== null ? s.prime_price : s.standard_price)
+      : s.price_hint ?? (s.min_price != null ? `from ${rupees(s.min_price)}` : 'Open price')
   const searching = q.trim().length > 0
   // While typing: one list ranked by how well each service matches (typos allowed). Otherwise grouped by category.
   const ranked = useMemo(
@@ -73,7 +76,7 @@ export default function AddService({ open, onClose, visitId, clientId, isPrime }
             <div key={s.id} className="flex items-center border-b">
               <button className="flex min-h-14 flex-1 items-center justify-between gap-2 py-2 text-left" onClick={() => setPicked(s)}>
                 <span className="min-w-0"><span className="block truncate">{s.name}</span><span className="block truncate text-xs text-gray-500">{catName(s.category_id)}</span></span>
-                <span className="shrink-0 text-sm text-gray-500">{s.standard_price !== null ? rupees(isPrime && s.prime_price !== null ? s.prime_price : s.standard_price) : s.price_hint ?? 'Open price'}</span>
+                <span className="shrink-0 text-sm text-gray-500">{priceLabel(s)}</span>
               </button>
               <button className="px-3 py-3 text-xl" aria-label="Favourite" onClick={() => toggleFav.mutate(s)}>{favs.data?.includes(s.id) ? '★' : '☆'}</button>
             </div>
@@ -85,9 +88,7 @@ export default function AddService({ open, onClose, visitId, clientId, isPrime }
                 <div key={s.id} className="flex items-center border-b">
                   <button className="flex min-h-12 flex-1 items-center justify-between gap-2 py-2 text-left" onClick={() => setPicked(s)}>
                     <span>{s.name}{s.gender !== 'both' && c.gender === 'both' ? ` (${s.gender})` : ''}</span>
-                    <span className="text-sm text-gray-500">
-                      {s.standard_price !== null ? rupees(isPrime && s.prime_price !== null ? s.prime_price : s.standard_price) : s.price_hint ?? 'Open price'}
-                    </span>
+                    <span className="text-sm text-gray-500">{priceLabel(s)}</span>
                   </button>
                   <button className="px-3 py-3 text-xl" aria-label="Favourite" onClick={() => toggleFav.mutate(s)}>
                     {favs.data?.includes(s.id) ? '★' : '☆'}
@@ -106,7 +107,8 @@ function PricePanel({ service, visitId, clientId, isPrime, onBack, onAdded }: {
   service: Service; visitId: string; clientId: string; isPrime: boolean; onBack: () => void; onAdded: () => void
 }) {
   const open = service.standard_price === null
-  const listPaise = open ? 0 : isPrime && service.prime_price !== null ? service.prime_price : service.standard_price!
+  // open price: the minimum (if set) plays the part of the list price
+  const listPaise = open ? service.min_price ?? 0 : isPrime && service.prime_price !== null ? service.prime_price : service.standard_price!
   const [price, setPrice] = useState(open ? '' : String(listPaise / 100))
   const [qty, setQty] = useState('1')
   const [reason, setReason] = useState('')
@@ -117,7 +119,7 @@ function PricePanel({ service, visitId, clientId, isPrime, onBack, onAdded }: {
     queryKey: ['last-charged', clientId, service.id],
     queryFn: async () => (await rpc<{ price: number; billed_on: string }[]>('last_charged', { p_client: clientId, p_service: service.id }))[0] ?? null,
   })
-  const below = !open && price !== '' && toPaise(Number(price)) < listPaise
+  const below = price !== '' && toPaise(Number(price)) < listPaise
   const add = useMutation({
     mutationFn: () =>
       rpc('add_line', {
@@ -132,6 +134,7 @@ function PricePanel({ service, visitId, clientId, isPrime, onBack, onAdded }: {
   return (
     <div className="space-y-4">
       <button className="text-sm text-violet-700" onClick={onBack}>‹ All services</button>
+      {open && service.min_price != null && <p className="text-sm font-medium">Minimum {rupees(service.min_price)}</p>}
       {service.price_hint && <p className="text-sm text-gray-500">Price range: {service.price_hint}</p>}
       {last.data && <p className="text-sm text-amber-700">Last charged {rupees(last.data.price)} on {shortDate(last.data.billed_on)}</p>}
       <div className="grid grid-cols-2 gap-3">
@@ -144,7 +147,7 @@ function PricePanel({ service, visitId, clientId, isPrime, onBack, onAdded }: {
       </div>
       {below && (
         <div className="space-y-2">
-          <p className="text-sm font-medium text-red-700">Below list price ({rupees(listPaise)}). Pick a reason.</p>
+          <p className="text-sm font-medium text-red-700">Below the {open ? 'minimum' : 'list'} price ({rupees(listPaise)}). Pick a reason.</p>
           <div className="flex flex-wrap gap-2">
             {REASONS.map((r) => (
               <button key={r} onClick={() => setReason(r)}

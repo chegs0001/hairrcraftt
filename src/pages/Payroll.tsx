@@ -99,6 +99,7 @@ function RunBlock({ run, lines, onChange, setError }: { run: PayrollRun; lines: 
               <Row a="Absent / half-day deduction" b={`−${rupees(l.absent_deduction)}`} />
               <Row a="Extra-day pay" b={`+${rupees(l.extra_pay)}`} />
               <Row a={`Short time ${l.short_minutes} min`} b={`−${rupees(l.short_deduction)}`} />
+              {l.overtime_minutes > 0 && <Row a={`Overtime ${l.overtime_minutes} min`} b={`+${rupees(l.overtime_pay)}`} />}
               <Row a="Base pay" b={rupees(l.base_pay)} />
               <Row a={`Credit ${rupees(l.credit)} vs target ${rupees(l.target)} · salon ${rupees(l.salon_sales)}`} b={`+${rupees(l.incentive)}`} />
               <Row a="Advances this month" b={`−${rupees(l.advances)}`} />

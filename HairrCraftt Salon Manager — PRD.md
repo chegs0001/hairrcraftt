@@ -175,17 +175,22 @@ Staff check in and out from their own phone with a live selfie and GPS, and only
 
 ### 5.2 Daily status rules (all values editable in Settings)
 
+Updated 2 Dec 2026: these rules replace the earlier "work 9 hours" rule.
+
 | Situation | Status | Pay effect |
 | --- | --- | --- |
-| Worked at least 9 hours (e.g. 11:00–20:00) | Present | Full day |
-| Late in or early out, total short time ≤ 15 min (one grace allowance per day) | Present | Full day |
-| Short time > 15 min grace, worked ≥ 50% of shift | Present (short) | Short minutes beyond grace deducted at the hourly rate |
+| Checked in within 15 min of shift start and stayed to shift end | Present | Full day |
+| Checked in more than 15 min late | Present (short) | Every minute after the first 15 is deducted at the minute rate |
+| Left before shift end | Present (short) | Deducted in 15-minute blocks (1–15 min early = 15 min, 16–30 = 30, …) |
+| Worked beyond the usual hours | Overtime | Each completed 30 min, up to 1 hour a day, paid at the minute rate after an admin approves it. Someone who came in late first makes up the late minutes after shift end (that time earns nothing, and the late cut still applies), then overtime starts |
 | Worked < 50% of shift but ≥ 2 h | Half day | 0.5 day paid |
 | Worked < 2 h, or no check-in on a working day | Absent | Day not paid |
 | Worked on own weekly off day (≥ 50% of shift) | Extra day | +1 day pay (+0.5 if half) |
 | Manager marks paid leave or salon holiday | Leave / Holiday | Full day paid |
 
-**Hours rule:** every staff member must work a minimum of 9 hours a day. Time beyond 9 hours earns no extra pay and does not make up for short time on another day.
+**Minute rate:** day rate ÷ 9 hours ÷ 60. Each attendance record keeps the shift that applied that day.
+
+**Approvals:** an admin changes shifts, weekly offs and check-in/out times directly. A manager's change to these becomes a request on the admin's Home screen and applies only once approved. Overtime requests are created automatically at check-out and appear in the same list.
 
 **Days off:** each staff member gets one paid weekly off day. Any other day not worked is **Absent** and deducted at the day rate, unless a manager marks it as paid leave. Working on the weekly off day still earns an extra day's pay (section 7.1).
 

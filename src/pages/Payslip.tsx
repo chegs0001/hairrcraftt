@@ -26,6 +26,7 @@ export default function Payslip() {
     ['Absent and half-day deduction', `− ${rupees(l.absent_deduction)}`],
     ['Extra-day pay', `+ ${rupees(l.extra_pay)}`],
     [`Short time (${l.short_minutes} min)`, `− ${rupees(l.short_deduction)}`],
+    ...(l.overtime_minutes > 0 ? ([[`Overtime (${l.overtime_minutes} min)`, `+ ${rupees(l.overtime_pay)}`]] as [string, string][]) : []),
     ['Base pay', rupees(l.base_pay)],
     [`Credit ${rupees(l.credit)} vs target ${rupees(l.target)}`, ''],
     ['Incentive', `+ ${rupees(l.incentive)}`],

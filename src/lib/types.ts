@@ -58,6 +58,7 @@ export interface Service {
   gender: 'men' | 'women' | 'both'
   standard_price: number | null
   prime_price: number | null
+  min_price: number | null   // open-price services: charging less needs a reason
   unit_label: string | null
   price_hint: string | null
   is_package: boolean
@@ -112,7 +113,7 @@ export interface PayrollLine {
   day_rate: number; present_days: number; absent_days: number; half_days: number; extra_days: number; leave_days: number
   short_minutes: number; absent_deduction: number; extra_pay: number; short_deduction: number; base_pay: number
   credit: number; salon_sales: number; target: number; incentive: number; advances: number; carry_in: number
-  net_pay: number; carry_out: number; makeup_days: number; void: boolean; window_end: string | null; paid_at: string | null; paid_mode: 'cash' | 'upi' | null
+  net_pay: number; carry_out: number; makeup_days: number; overtime_minutes: number; overtime_pay: number; void: boolean; window_end: string | null; paid_at: string | null; paid_mode: 'cash' | 'upi' | null
 }
 export interface PayrollRun { id: string; branch_id: string; month: string; status: 'draft' | 'final'; kind: 'monthly' | 'exit'; staff_id: string | null }
 

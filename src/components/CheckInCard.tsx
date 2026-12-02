@@ -5,6 +5,7 @@ import { istToday, timeOf } from '../lib/attendance'
 import { useAuth } from '../lib/auth'
 import { distanceM, usePosition } from '../lib/geo'
 import { supabase } from '../lib/supabase'
+import { TodayNote } from './MyDay'
 import SelfieCapture from './SelfieCapture'
 import { Card } from './ui'
 
@@ -53,7 +54,11 @@ export default function CheckInCard() {
       if (up.error) throw new Error(`Selfie upload failed: ${up.error.message}`)
       return rpc(isOut ? 'check_out' : 'check_in', { p_lat: fix.lat, p_lng: fix.lng, p_accuracy: fix.accuracy, p_photo: path })
     },
-    onSuccess: () => { setCamera(false); void qc.invalidateQueries({ queryKey: ['my-attendance-today'] }) },
+    onSuccess: () => {
+      setCamera(false)
+      void qc.invalidateQueries({ queryKey: ['my-attendance-today'] })
+      void qc.invalidateQueries({ queryKey: ['my-day'] })
+    },
     onError: (e: Error) => { setCamera(false); setError(e.message) },
   })
 
@@ -64,10 +69,12 @@ export default function CheckInCard() {
         <div className="text-center">
           <div className="font-semibold text-green-700">Done for today</div>
           <div className="text-sm text-gray-500">In {timeOf(rec.data!.in_at)} · Out {timeOf(rec.data!.out_at)}</div>
+          <div className="mt-2"><TodayNote /></div>
         </div>
       ) : (
         <>
           {isOut && <div className="text-center text-sm text-gray-500">Checked in at {timeOf(rec.data!.in_at)}</div>}
+          <TodayNote />
           <button disabled={!!block || submit.isPending} onClick={() => { setError(''); setCamera(true) }}
             className={`min-h-20 w-full rounded-2xl text-xl font-bold text-white disabled:opacity-40 ${isOut ? 'bg-orange-500' : 'bg-green-600'}`}>
             {isOut ? 'Check out' : 'Check in'}
