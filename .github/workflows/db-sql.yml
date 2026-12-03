@@ -1,0 +1,62 @@
+name: Database migrations
+# Run by hand from the Actions tab (or `gh workflow run db-sql.yml`).
+#   mode=check  shows which migrations the database already has (changes nothing)
+#   mode=apply  runs the listed migration files in order, each in its own transaction
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: check or apply
+        required: true
+        default: check
+        type: choice
+        options: [check, apply]
+      files:
+        description: 'apply only: migration file names in order, space separated (e.g. 0015_stock_off.sql 0016_permissions.sql)'
+        required: false
+        default: ''
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      MODE: ${{ inputs.mode }}
+      FILES: ${{ inputs.files }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Postgres 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+      - name: Clean up the database URL
+        run: |
+          url=$(printf '%s' "$SUPABASE_DB_URL" | tr -d '\r\n' | sed -E "s/^[[:space:]\"']+//; s/[[:space:]\"']+$//")
+          echo "::add-mask::$url"
+          echo "SUPABASE_DB_URL=$url" >> "$GITHUB_ENV"
+      - name: Check what the database has
+        run: |
+          /usr/lib/postgresql/17/bin/psql "$SUPABASE_DB_URL" -X -A -t -v ON_ERROR_STOP=1 <<'SQL'
+          select '0013 min prices      : ' || exists (select 1 from information_schema.columns where table_schema='public' and table_name='services' and column_name='min_price');
+          select '0014 overtime        : ' || (to_regclass('public.change_requests') is not null);
+          select '0015 stock off       : ' || exists (select 1 from pg_trigger where tgname = 'flags_skip_stock');
+          select '0016 permissions     : ' || (to_regclass('public.role_permissions') is not null);
+          select '0017 prime offers    : ' || exists (select 1 from information_schema.columns where table_schema='public' and table_name='service_categories' and column_name='prime_group');
+          select 'open visits now      : ' || count(*) from public.visits where status = 'open';
+          SQL
+      - name: Apply migrations
+        if: env.MODE == 'apply'
+        run: |
+          [ -n "$FILES" ] || { echo "::error::List the files to apply"; exit 1; }
+          for f in $FILES; do
+            [[ "$f" =~ ^[0-9]{4}_[a-z0-9_]+\.sql$ ]] || { echo "::error::Not a migration file name: $f"; exit 1; }
+            [ -f "supabase/migrations/$f" ] || { echo "::error::No such file: $f"; exit 1; }
+          done
+          for f in $FILES; do
+            echo "::group::$f"
+            /usr/lib/postgresql/17/bin/psql "$SUPABASE_DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "supabase/migrations/$f"
+            echo "::endgroup::"
+            echo "Applied $f"
+          done
