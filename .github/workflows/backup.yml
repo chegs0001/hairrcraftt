@@ -15,7 +15,17 @@ jobs:
           if [ -z "$SUPABASE_DB_URL" ]; then
             echo "::warning title=Backup skipped::Add the SUPABASE_DB_URL repository secret (Supabase > Connect > Session pooler). No backup was taken."
             echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          # Forgive stray whitespace, newlines and quotes from copy-paste
+          url=$(printf '%s' "$SUPABASE_DB_URL" | tr -d '\r\n' | sed -E "s/^[[:space:]\"']+//; s/[[:space:]\"']+$//")
+          case "$url" in
+            postgresql://*|postgres://*) ;;
+            *) echo "::error title=Bad SUPABASE_DB_URL::The secret must be the URI that starts with postgresql:// (Supabase > Connect > Session pooler > URI), with your database password in place of [YOUR-PASSWORD]. It looks like something else was pasted."
+               exit 1 ;;
+          esac
+          echo "::add-mask::$url"
+          echo "SUPABASE_DB_URL=$url" >> "$GITHUB_ENV"
       - name: Install Postgres 17 client (Supabase runs a newer Postgres than Ubuntu ships)
         if: steps.check.outputs.skip != 'true'
         run: |
