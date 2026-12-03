@@ -18,6 +18,10 @@ const FIELDS: { key: string; label: string; paise?: boolean }[] = [
   { key: 'geofence_max_accuracy_m', label: 'Worst GPS accuracy allowed (m)' },
   { key: 'prime_fee_paise', label: 'Prime membership fee (₹)', paise: true },
   { key: 'birthday_discount_pct', label: 'Birthday discount on services (%)' },
+  { key: 'prime_hair_pct', label: 'Prime discount: hair services (%)' },
+  { key: 'prime_skin_pct', label: 'Prime discount: skin services (%)' },
+  { key: 'prime_product_pct', label: 'Prime discount: products (%)' },
+  { key: 'prime_min_bill_paise', label: 'Prime discount only when the bill is above (₹)', paise: true },
   { key: 'prime_validity_days', label: 'Prime validity (days)' },
   { key: 'selfie_retention_days', label: 'Selfie retention (days)' },
 ]

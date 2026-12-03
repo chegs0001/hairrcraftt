@@ -55,18 +55,23 @@ export function TodayNote() {
       : null
 
   if (!t.out_at) {
+    const otFrom = t.late_minutes > 0 ? timeOf(t.overtime_after) : clock(t.shift_end)
     return (
       <div className="space-y-1 text-center text-sm">
         {t.late_cut_minutes > 0
-          ? <p className="font-semibold text-red-600">Checked in {minutesText(t.late_minutes)} late · {minutesText(t.late_cut_minutes)} cut{t.late_cut ? ` (${rupees(t.late_cut)})` : ''}</p>
-          : <p className="font-semibold text-green-700">Checked in on time</p>}
-        <p>Shift ends at <b>{clock(t.shift_end)}</b>. Leaving earlier is cut in 15-minute blocks.</p>
-        {t.overtime_ok && (
-          <p className="text-blue-700">
-            {t.late_minutes > 0 ? `You came in ${minutesText(t.late_minutes)} late, so overtime starts after ${timeOf(t.overtime_after)}. ` : `Overtime starts after ${clock(t.shift_end)}. `}
-            Every full {d.overtime_block_minutes} minutes counts, up to {minutesText(d.overtime_max_minutes)}. The admin approves it.
-          </p>
-        )}
+          ? <p className="text-base font-semibold text-red-600">{minutesText(t.late_minutes)} late · {t.late_cut ? rupees(t.late_cut) : minutesText(t.late_cut_minutes)} cut</p>
+          : t.late_minutes > 0
+            ? <p className="text-base font-semibold text-amber-700">{minutesText(t.late_minutes)} late · no cut</p>
+            : <p className="text-base font-semibold text-green-700">On time ✓</p>}
+        <p className="text-gray-600">Shift ends <b>{clock(t.shift_end)}</b>{t.overtime_ok && <> · overtime after <b>{otFrom}</b></>}</p>
+        <details className="text-gray-500">
+          <summary className="cursor-pointer text-violet-700">How cuts and overtime work</summary>
+          <ul className="mt-1 space-y-0.5 text-left">
+            <li>• Late more than {d.grace_minutes} min: every minute after that is cut.</li>
+            <li>• Leaving before {clock(t.shift_end)}: cut in 15-minute blocks.</li>
+            {t.overtime_ok && <li>• Overtime: every full {d.overtime_block_minutes} min after {otFrom} is paid, up to {minutesText(d.overtime_max_minutes)} a day, once the admin approves.{t.late_minutes > 0 && ' (Late time is made up first.)'}</li>}
+          </ul>
+        </details>
       </div>
     )
   }

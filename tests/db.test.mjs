@@ -46,7 +46,8 @@ before(async () => {
   const staff = await sql(`select id,email from staff`)
   for (const s of staff) ids['s_' + s.email.split('@')[0]] = s.id
   // test catalogue
-  const [c] = await sql(`insert into service_categories(name) values ('T') returning id`)
+  const [c] = await sql(`insert into service_categories(name, prime_group) values ('T', 'hair') returning id`)   // Prime 10%
+  ids.catT = c.id
   const svc = async (name, std, prime) =>
     (await sql(`insert into services(category_id,name,standard_price,prime_price) values ($1,$2,$3,$4) returning id`, [c.id, name, std, prime]))[0].id
   ids.svc500 = await svc('T500', 50000, 40000)
@@ -146,34 +147,65 @@ describe('billing', () => {
     assert.equal(Number(row.net_price) * 0.5, 45000)
   })
 
-  test('prime: active member gets prime price in both salons; expired gets standard', async () => {
+  test('prime: lines stay at the normal price; an active member gets the Prime discount at billing, in both salons; expired gets none', async () => {
     await as('mgr')
     const a = (await sql(`insert into clients(phone,name) values ('7777777773','Active') returning id`))[0]
     const e = (await sql(`insert into clients(phone,name) values ('7777777774','Expired') returning id`))[0]
     await sql(`insert into memberships(client_id,start_date,end_date,source) values ($1, current_date-10, current_date+100,'manual')`, [a.id])
     await sql(`insert into memberships(client_id,start_date,end_date,source) values ($1, current_date-400, current_date-35,'manual')`, [e.id])
-    for (const [br, who] of [[ids.HC1, 'a'], [ids.HC2, 'a']]) {
-      // each salon needs its own visit; close the first one before opening the second
+    for (const br of [ids.HC1, ids.HC2]) {
       const v = await newVisit('mgr', a.id, br)
-      const l = (await sql(`select * from add_line($1,$2,1,null,null)`, [v.id, ids.svc500]))[0]
-      assert.equal(Number(l.price), 40000, who)
-      await sql(`select cancel_visit($1,'test')`, [v.id])
+      const l = await addDone(v.id, ids.svc500)
+      assert.equal(Number(l.price), 50000)
+      const b = await bill(v.id, 45000n, 0n)
+      assert.equal(Number(b.discount), 5000)                       // hair 10%
+      assert.equal(b.discount_reason, 'Prime discount')
     }
     const v = await newVisit('mgr', e.id)
-    assert.equal(Number((await sql(`select * from add_line($1,$2,1,null,null)`, [v.id, ids.svc500]))[0].price), 50000)
+    await addDone(v.id, ids.svc500)
+    assert.equal(Number((await bill(v.id, 50000n, 0n)).discount), 0)
   })
 
-  test('selling Prime reprices the same bill and starts a membership', async () => {
+  test('selling Prime gives the Prime discount on the same bill and starts a membership', async () => {
     await as('riya')
     const c = (await sql(`insert into clients(phone,name) values ('7777777775','Buyer') returning id`))[0]
     const v = await newVisit('riya', c.id)
     await addDone(v.id, ids.svc500)
-    const b = await bill(v.id, 120000n, 0n, [0n, null, true])   // 400 service + 800 fee
-    assert.equal(Number(b.subtotal), 40000)
+    const b = await bill(v.id, 125000n, 0n, [0n, null, true])   // 500 − 10% + 800 fee
+    assert.equal(Number(b.subtotal), 50000)
+    assert.equal(Number(b.discount), 5000)
     assert.equal(Number(b.membership_fee), 80000)
-    assert.equal(Number(b.total_payable), 120000)
+    assert.equal(Number(b.total_payable), 125000)
     assert.equal(Number(b.new_due), 0)
     assert.ok((await sql(`select prime_end($1) as d`, [c.id]))[0].d)
+  })
+
+  test('prime: only above ₹250; skin services 20%, hair 10%, products 10%; a bigger staff discount replaces it', async () => {
+    await as(null)
+    const skinCat = (await sql(`insert into service_categories(name, prime_group) values ('TS', 'skin') returning id`))[0].id
+    const skin = (await sql(`insert into services(category_id,name,standard_price) values ($1,'TSkin',100000) returning id`, [skinCat]))[0].id
+    const prod = (await sql(`insert into products(name, selling_price) values ('TP', 30000) returning id`))[0].id
+    const c = (await sql(`insert into clients(phone,name) values ('7777700001','Primo') returning id`))[0]
+    await sql(`insert into memberships(client_id,start_date,end_date,source) values ($1, business_date()-1, business_date()+100,'manual')`, [c.id])
+    await as('riya')
+    let v = await newVisit('riya', c.id)
+    await addDone(v.id, ids.svc250)                                  // exactly ₹250: not above
+    assert.equal(Number((await bill(v.id, 25000n, 0n)).discount), 0)
+    v = await newVisit('riya', c.id)
+    await addDone(v.id, ids.svc500)                                  // hair 500 → 50
+    await addDone(v.id, skin)                                        // skin 1000 → 200
+    await sql(`select * from add_product_line($1,$2,1,null,null)`, [v.id, prod])   // product 300 → 30
+    const b = await bill(v.id, 0n, 0n)
+    assert.equal(Number(b.discount), 28000)
+    const nets = (await sql(`select kind, price, net_price from visit_lines where visit_id=$1 order by created_at`, [v.id])).map((r) => Number(r.net_price))
+    assert.deepEqual(nets, [45000, 80000, 27000])                    // worked out per line
+    v = await newVisit('riya', c.id)
+    await addDone(v.id, ids.svc500)
+    const m = await bill(v.id, 0n, 0n, [10000n, 'Festival'])         // ₹100 staff discount beats ₹50 Prime
+    assert.equal(Number(m.discount), 10000)
+    assert.equal(m.discount_reason, 'Festival')
+    await as(null)
+    await sql(`update products set active = false where id = $1`, [prod])   // keep later product tests to their own product
   })
 
   test('cannot bill with an unfinished service; cannot add to a closed visit', async () => {
@@ -222,7 +254,7 @@ describe('permissions', () => {
     assert.ok((await sql(`select count(*)::int c from bills where bill_no like 'HC1-%'`))[0].c > 0)
     assert.equal((await sql(`update bills set paid = 0 returning id`)).length, 0)   // RLS hides every row from update
     await fails(() => sql(`insert into bills(bill_no) values ('x')`), /row-level security|null value/)
-    await fails(() => sql(`select adjust_due($1,100,'x')`, [ids.client]), /Managers only/)
+    await fails(() => sql(`select adjust_due($1,100,'x')`, [ids.client]), /not allowed/)
   })
   test("member cannot touch a colleague's line but a helper can tick it done", async () => {
     await as('riya')
@@ -289,7 +321,7 @@ describe('cash and day closing', () => {
     await fails(() => sql(`select add_advance($1,100,'drawer',null)`, [ids.s_cara]), /closed/)
     await fails(() => sql(`select * from start_visit($1)`, [c]), /closed/)
     await fails(() => sql(`select close_day(430000,null,'again')`), /already closed/)
-    await fails(() => sql(`select reopen_day($1,business_date(),'x')`, [hc3]), /Managers only/)
+    await fails(() => sql(`select reopen_day($1,business_date(),'x')`, [hc3]), /not allowed/)
     await as('mgr')
     await fails(() => sql(`select reopen_day($1,business_date(),'')`, [hc3]), /reason/)
     await sql(`select reopen_day($1,business_date(),'Forgot an expense')`, [hc3])
@@ -353,7 +385,7 @@ describe('birthday discount and optional reason', () => {
     const b = await bill(v.id, 80000n, 0n)
     assert.equal(Number(b.discount), 20000)
     assert.equal(Number(b.total_payable), 80000)
-    assert.equal(b.discount_reason, 'Birthday 20% off')
+    assert.equal(b.discount_reason, 'Birthday 20% off services')
     assert.equal(Number(b.new_due), 0)
   })
   test('not on any other day', async () => {
@@ -369,6 +401,37 @@ describe('birthday discount and optional reason', () => {
     const b = await bill(v.id, 70000n, 0n, [30000n, null])      // ₹300 off, no reason given
     assert.equal(Number(b.discount), 30000)
     assert.equal(b.discount_reason, null)
+  })
+  test('offers are not combined: on the birthday a Prime member gets the birthday discount instead of Prime', async () => {
+    const c = await mk('4444444445', `business_date() - interval '28 years'`)
+    await as(null)
+    await sql(`insert into memberships(client_id,start_date,end_date,source) values ($1, business_date()-10, business_date()+100,'manual')`, [c.id])
+    await as('riya')
+    const v = await newVisit('riya', c.id)
+    await addDone(v.id, ids.svc500)                       // birthday 20% = 100 (Prime would be 10% = 50)
+    const b = await bill(v.id, 40000n, 0n)
+    assert.equal(Number(b.subtotal), 50000)
+    assert.equal(Number(b.discount), 10000)
+    assert.equal(b.discount_reason, 'Birthday 20% off services')
+  })
+  test('offers are not combined: selling Prime on the birthday still gives the birthday discount', async () => {
+    const c = await mk('4444444446', `business_date() - interval '29 years'`)
+    const v = await newVisit('riya', c.id)
+    await addDone(v.id, ids.svc500)
+    const b = await bill(v.id, 120000n, 0n, [0, null, true])
+    assert.equal(Number(b.discount), 10000)
+    assert.equal(Number(b.membership_fee), 80000)
+  })
+  test('offers are not combined: packages keep their offer price and get no birthday discount', async () => {
+    const c = await mk('4444444447', `business_date() - interval '31 years'`)
+    await as(null)
+    const pkg = (await sql(`select id, standard_price from services where is_package and gender in ('women','both') order by sort limit 1`))[0]
+    await as('riya')
+    const v = await newVisit('riya', c.id)
+    await addDone(v.id, ids.svc1000)
+    await addDone(v.id, pkg.id)
+    const b = await bill(v.id, 0n, 0n)
+    assert.equal(Number(b.discount), 20000)                // 20% of the ₹1,000 service only
   })
 })
 
@@ -461,7 +524,7 @@ describe('attendance', () => {
 
   test('only managers correct attendance, with a reason; correction is flagged', async () => {
     await as('riya')
-    await fails(() => sql(`select correct_attendance($1, business_date()-2, '11:00','20:00','x')`, [ids.s_riya]), /Managers only/)
+    await fails(() => sql(`select correct_attendance($1, business_date()-2, '11:00','20:00','x')`, [ids.s_riya]), /not allowed/)
     await as('mgr')
     await fails(() => sql(`select correct_attendance($1, business_date()-2, '11:00','20:00','')`, [ids.s_dee]), /reason/)
     const a = (await sql(`select * from correct_attendance($1, business_date()-2, '11:00','19:00','Phone died')`, [ids.s_dee]))[0]
@@ -552,8 +615,8 @@ describe('dashboard, incentive and reports', () => {
 
   test('only managers see the dashboard and reports', async () => {
     await as('riya')
-    await fails(() => sql(`select dashboard_today(null,null)`), /Managers only/)
-    await fails(() => sql(`select * from report('sales', null, null, null)`), /Managers only/)
+    await fails(() => sql(`select dashboard_today(null,null)`), /not allowed/)
+    await fails(() => sql(`select * from report('sales', null, null, null)`), /not allowed/)
   })
 
   test('every report runs and returns rows where data exists', async () => {
@@ -734,7 +797,7 @@ describe('products, stock and voiding bills', () => {
     assert.equal(await stockOf(ids.HC2), 0)
   })
 
-  test('selling more than on hand is allowed but flagged', async () => {
+  test('selling more than on hand is allowed; flagged only while stock tracking is on', async () => {
     const c = await mkClient('2222222222')
     await as('riya')
     const v = await newVisit('riya', c.id)
@@ -742,7 +805,16 @@ describe('products, stock and voiding bills', () => {
     await bill(v.id, 200000n, 0n)
     assert.equal(await stockOf(ids.HC1), -1)
     await as(null)
-    assert.equal((await sql(`select count(*)::int c from flags where type='stock_negative'`))[0].c, 1)
+    const negFlags = async () => (await sql(`select count(*)::int c from flags where type='stock_negative'`))[0].c
+    assert.equal(await negFlags(), 0, 'stock tracking is off by default')
+    await sql(`update settings set value = 'true' where key = 'stock_tracking'`)
+    await as('riya')
+    const v2 = await newVisit('riya', c.id)
+    await addProduct(v2.id, 1)
+    await bill(v2.id, 50000n, 0n)
+    await as(null)
+    assert.equal(await negFlags(), 1)
+    await sql(`update settings set value = 'false' where key = 'stock_tracking'`)
   })
 
   test('product price below list is flagged; prime price applies to products too', async () => {
@@ -792,7 +864,7 @@ describe('products, stock and voiding bills', () => {
     const b = await bill(v.id, 60000n, 0n)                                      // ₹1,000 bill, ₹600 paid, ₹400 due
     const before = await stockOf(ids.HC1)
     assert.equal(Number((await sql(`select client_balance($1) b`, [c.id]))[0].b), 40000)
-    await fails(() => sql(`select void_bill($1,'x')`, [b.id]), /Managers only/)
+    await fails(() => sql(`select void_bill($1,'x')`, [b.id]), /not allowed/)
     await as('mgr')
     await fails(() => sql(`select void_bill($1,'')`, [b.id]), /reason/)
     const voided = (await sql(`select * from void_bill($1,'Wrong client')`, [b.id]))[0]
@@ -939,8 +1011,8 @@ describe('roles: admin > manager > staff', () => {
     assert.equal((await sql(`select set_shift($1,'11:00','20:00') r`, [ids.s_riya]))[0].r, 'unchanged')
     assert.equal((await sql(`select set_weekly_off($1,$2) r`, [ids.s_riya, Number(before.weekly_off_day)]))[0].r, 'applied')
     await as('riya')
-    await fails(() => sql(`select set_weekly_off($1,2)`, [ids.s_riya]), /Managers only/)
-    await fails(() => sql(`select set_shift($1,'10:00','19:00')`, [ids.s_riya]), /Managers only/)
+    await fails(() => sql(`select set_weekly_off($1,2)`, [ids.s_riya]), /not allowed/)
+    await fails(() => sql(`select set_shift($1,'10:00','19:00')`, [ids.s_riya]), /not allowed/)
   })
 
   test('manager can approve a new person, but only an admin changes roles, deactivates or sets dates', async () => {
@@ -964,7 +1036,7 @@ describe('roles: admin > manager > staff', () => {
   test('staff have none of it', async () => {
     await as('riya')
     await fails(() => sql(`select * from run_payroll($1,$2)`, [ids.HC1, hc4month]), /Admins only/)
-    await fails(() => sql(`select dashboard_today(null,null)`), /Managers only/)
+    await fails(() => sql(`select dashboard_today(null,null)`), /not allowed/)
     assert.equal((await sql(`select count(*)::int c from staff_schedule()`))[0].c, 0)
     assert.equal((await sql(`select count(*)::int c from staff_terms where staff_id <> $1`, [ids.s_riya]))[0].c, 0)
     assert.equal((await sql(`update staff set role='manager' where id=$1 returning id`, [ids.s_riya])).length, 0)   // no write policy for staff
@@ -1123,5 +1195,38 @@ describe('overtime approval and pay', () => {
     assert.equal(Number(r.base_pay), Math.round(1200000 + 1200000 / 27 / 9))
     const old = (await sql(`select * from payroll_math(1200000, 27, 27, 2, 0, 1, 90, 60000, 200000, 0)`))[0]   // old 10-argument call still works
     assert.equal(Number(old.net_pay), 1008100)
+  })
+})
+
+describe('who can do what (admin switches)', () => {
+  test('defaults match the old rules; only the admin can change them', async () => {
+    await as('mgr')
+    assert.equal((await sql(`select array_length(my_permissions(),1) n`))[0].n, 14)   // admin: everything
+    await as('max')
+    assert.equal((await sql(`select array_length(my_permissions(),1) n`))[0].n, 14)   // manager: all by default
+    await fails(() => sql(`select set_permission('member','reports',true)`), /Admins only/)
+    await as('riya')
+    assert.deepEqual((await sql(`select my_permissions() p`))[0].p, [])            // staff: none by default
+    await fails(() => sql(`select set_permission('member','reports',true)`), /Admins only/)
+  })
+
+  test('switching a power off for managers blocks it; switching it on for staff allows it', async () => {
+    await as('mgr')
+    await sql(`select set_permission('manager','reports',false)`)
+    await sql(`select set_permission('member','dashboard',true)`)
+    await fails(() => sql(`select set_permission('member','nonsense',true)`), /Unknown/)
+    await as('max')
+    await fails(() => sql(`select * from report('sales', null, null, null)`), /not allowed/)
+    await as('mgr')
+    await sql(`select * from report('sales', null, null, null)`)                       // admin is never blocked
+    await as('riya')
+    await sql(`select dashboard_today(null,null)`)
+    await as('mgr')
+    await sql(`select set_permission('manager','reports',true)`)
+    await sql(`select set_permission('member','dashboard',false)`)
+    await as('riya')
+    await fails(() => sql(`select dashboard_today(null,null)`), /not allowed/)
+    await as(null)
+    assert.ok((await sql(`select count(*)::int c from audit_log where table_name='role_permissions'`))[0].c >= 4)
   })
 })

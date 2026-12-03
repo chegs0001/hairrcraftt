@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { BackLink, Button, Card, GhostButton, inputCls, Screen, Sheet } from '../components/ui'
-import { useCatalogue } from '../lib/api'
+import { useCatalogue, usePrimeRules } from '../lib/api'
 import { rupees, toPaise } from '../lib/format'
 import { fuzzyFilter } from '../lib/search'
 import { parseServiceRows, TEMPLATE_CSV, type Gender } from '../lib/serviceImport'
@@ -10,12 +10,31 @@ import type { Category, Service } from '../lib/types'
 
 const NEW = '__new__'
 const GENDERS: { v: Gender; label: string }[] = [{ v: 'both', label: 'Everyone' }, { v: 'women', label: 'Women' }, { v: 'men', label: 'Men' }]
+type PrimeGroup = Category['prime_group']
+const GROUPS: { v: PrimeGroup; label: string; cls: string }[] = [
+  { v: 'hair', label: 'Hair', cls: 'border-amber-500 bg-amber-500 text-white' },
+  { v: 'skin', label: 'Skin', cls: 'border-rose-500 bg-rose-500 text-white' },
+  { v: 'none', label: 'None', cls: 'border-gray-500 bg-gray-500 text-white' },
+]
+
+function GroupPicker({ value, onChange, disabled }: { value: PrimeGroup; onChange: (g: PrimeGroup) => void; disabled?: boolean }) {
+  return (
+    <div className="flex shrink-0 overflow-hidden rounded-xl border">
+      {GROUPS.map((g) => (
+        <button key={g.v} disabled={disabled} onClick={() => onChange(g.v)} aria-pressed={value === g.v}
+          className={`min-h-10 w-14 text-sm font-semibold ${value === g.v ? g.cls : 'bg-white text-gray-600'}`}>{g.label}</button>
+      ))}
+    </div>
+  )
+}
 
 export default function ServicesAdmin() {
   const { data } = useCatalogue()
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<Service | 'new' | null>(null)
   const [importing, setImporting] = useState(false)
+  const [groups, setGroups] = useState(false)
+  const rules = usePrimeRules().data
   const [showHidden, setShowHidden] = useState(true)
   const matches = useMemo(() => new Set(fuzzyFilter(data?.services ?? [], q, (s) => [s.name, s.price_hint ?? '']).map((s) => s.id)), [data, q])
 
@@ -25,6 +44,7 @@ export default function ServicesAdmin() {
         <Button onClick={() => setEditing('new')}>+ Add service</Button>
         <GhostButton onClick={() => setImporting(true)}>Import from sheet</GhostButton>
       </div>
+      <GhostButton className="w-full" onClick={() => setGroups(true)}>Prime discount by category</GhostButton>
       <input className={inputCls} placeholder="Search services" value={q} onChange={(e) => setQ(e.target.value)} />
       <label className="flex min-h-10 items-center gap-3 text-sm"><input type="checkbox" className="size-5" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />Show hidden services</label>
 
@@ -33,7 +53,12 @@ export default function ServicesAdmin() {
         if (!items.length) return null
         return (
           <section key={c.id} className="space-y-2">
-            <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-gray-500">{c.name}{c.gender !== 'both' && ` · ${c.gender}`}</h2>
+            <h2 className="flex justify-between gap-2 px-1 text-xs font-semibold uppercase tracking-wider text-gray-500">
+              <span>{c.name}{c.gender !== 'both' && ` · ${c.gender}`}</span>
+              <span className="shrink-0 normal-case tracking-normal text-violet-700">
+                {c.prime_group === 'none' ? 'No Prime discount' : `Prime ${c.prime_group === 'hair' ? rules?.hair ?? 10 : rules?.skin ?? 20}% (${c.prime_group})`}
+              </span>
+            </h2>
             <div className="overflow-hidden rounded-2xl border bg-white">
               {items.map((s) => (
                 <button key={s.id} onClick={() => setEditing(s)} className={`flex min-h-14 w-full items-center justify-between gap-3 border-b px-4 py-2 text-left last:border-b-0 active:bg-gray-50 ${s.active ? '' : 'opacity-50'}`}>
@@ -43,7 +68,7 @@ export default function ServicesAdmin() {
                   </span>
                   <span className="shrink-0 text-right text-sm">
                     {s.standard_price !== null
-                      ? <>{rupees(s.standard_price)}{s.unit_label && <span className="text-gray-400"> /{s.unit_label}</span>}{s.prime_price !== null && <span className="block text-xs text-violet-700">Prime {rupees(s.prime_price)}</span>}</>
+                      ? <>{rupees(s.standard_price)}{s.unit_label && <span className="text-gray-400"> /{s.unit_label}</span>}</>
                       : <span className="text-gray-500">{s.price_hint ?? 'Open price'}{s.min_price != null && <span className="block text-xs">Min {rupees(s.min_price)}</span>}</span>}
                   </span>
                 </button>
@@ -55,6 +80,7 @@ export default function ServicesAdmin() {
       {data && data.services.length === 0 && <Card className="text-center text-gray-500">No services yet. Add one, or import a sheet.</Card>}
 
       <ServiceSheet target={editing} categories={data?.categories ?? []} onClose={() => setEditing(null)} />
+      <GroupsSheet open={groups} onClose={() => setGroups(false)} categories={data?.categories ?? []} />
       <ImportSheet open={importing} onClose={() => setImporting(false)} categories={data?.categories ?? []} services={data?.services ?? []} />
     </Screen>
   )
@@ -78,7 +104,7 @@ function ServiceForm({ service, categories, onDone }: { service: Service | null;
   const [gender, setGender] = useState<Gender>(service?.gender ?? 'both')
   const [open, setOpen] = useState(service ? service.standard_price === null : false)
   const [price, setPrice] = useState(service?.standard_price != null ? String(service.standard_price / 100) : '')
-  const [prime, setPrime] = useState(service?.prime_price != null ? String(service.prime_price / 100) : '')
+  const [newGroup, setNewGroup] = useState<PrimeGroup>('none')
   const [min, setMin] = useState(service?.min_price != null ? String(service.min_price / 100) : '')
   const [hint, setHint] = useState(service?.price_hint ?? '')
   const [unit, setUnit] = useState(service?.unit_label ?? '')
@@ -94,7 +120,7 @@ function ServiceForm({ service, categories, onDone }: { service: Service | null;
         if (found) cat = found.id
         else {
           const { data, error } = await supabase.from('service_categories')
-            .insert({ name: catName, gender, sort: Math.max(0, ...categories.map((c) => c.sort)) + 1 }).select('id').single()
+            .insert({ name: catName, gender, prime_group: newGroup, sort: Math.max(0, ...categories.map((c) => c.sort)) + 1 }).select('id').single()
           if (error) throw new Error(error.message)
           cat = data.id
         }
@@ -102,7 +128,6 @@ function ServiceForm({ service, categories, onDone }: { service: Service | null;
       const row = {
         category_id: cat, name: name.trim(), gender, active,
         standard_price: open ? null : toPaise(Number(price)),
-        prime_price: open || prime === '' ? null : toPaise(Number(prime)),
         min_price: !open || min === '' ? null : toPaise(Number(min)),
         price_hint: hint.trim() || null, unit_label: unit.trim() || null,
       }
@@ -115,8 +140,7 @@ function ServiceForm({ service, categories, onDone }: { service: Service | null;
     onError: (e: Error) => setError(e.message),
   })
 
-  const primeBad = !open && prime !== '' && Number(prime) > Number(price)
-  const valid = name.trim() && (categoryId !== NEW || newCategory.trim()) && (open || price !== '') && !primeBad
+  const valid = name.trim() && (categoryId !== NEW || newCategory.trim()) && (open || price !== '')
 
   return (
     <div className="space-y-3">
@@ -130,7 +154,10 @@ function ServiceForm({ service, categories, onDone }: { service: Service | null;
         </select>
       </label>
       {categoryId === NEW && (
-        <input className={inputCls} placeholder="New category name" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
+        <>
+          <input className={inputCls} placeholder="New category name" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
+          <div className="flex items-center justify-between gap-3 text-sm">Prime discount for this category<GroupPicker value={newGroup} onChange={setNewGroup} /></div>
+        </>
       )}
       <div>
         <div className="mb-1.5 text-sm font-medium text-gray-700">For</div>
@@ -151,16 +178,10 @@ function ServiceForm({ service, categories, onDone }: { service: Service | null;
         </label>
       )}
       {!open && (
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block text-sm">Price (₹)
-            <input className={inputCls} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ''))} />
-          </label>
-          <label className="block text-sm">Prime price (₹)
-            <input className={inputCls} inputMode="decimal" placeholder="Optional" value={prime} onChange={(e) => setPrime(e.target.value.replace(/[^\d.]/g, ''))} />
-          </label>
-        </div>
+        <label className="block text-sm">Price (₹)
+          <input className={inputCls} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ''))} />
+        </label>
       )}
-      {primeBad && <p className="text-sm text-red-600">Prime price can't be higher than the normal price.</p>}
       <label className="block text-sm">Note shown to staff (optional)
         <input className={inputCls} placeholder={open ? 'e.g. ₹5,000–5,500' : 'e.g. per finger'} value={hint} onChange={(e) => setHint(e.target.value)} />
       </label>
@@ -225,7 +246,7 @@ function ImportSheet({ open, onClose, categories, services }: { open: boolean; o
         const cat = findCat(r.category, r.gender)!
         const existing = services.find((s) => s.category_id === cat.id && s.name.toLowerCase() === r.name.toLowerCase())
         // a blank Minimum leaves any minimum already set in place
-        const fields = { standard_price: r.price, prime_price: r.prime, price_hint: r.hint, gender: r.gender, active: true, ...(r.min !== null && { min_price: r.min }) }
+        const fields = { standard_price: r.price, price_hint: r.hint, gender: r.gender, active: true, ...(r.min !== null && { min_price: r.min }) }
         if (existing) {
           const { error } = await supabase.from('services').update(fields).eq('id', existing.id)
           if (error) throw new Error(`Line ${r.line}: ${error.message}`)
@@ -251,14 +272,15 @@ function ImportSheet({ open, onClose, categories, services }: { open: boolean; o
     <Sheet open={open} onClose={onClose} title="Import services">
       <div className="space-y-3">
         <p className="text-sm text-gray-600">Paste rows from Excel or Google Sheets, one service per line:</p>
-        <div className="rounded-xl bg-gray-50 p-3 font-mono text-xs leading-relaxed">Category · Service · For · Price · Prime price · Note · Minimum</div>
+        <div className="rounded-xl bg-gray-50 p-3 font-mono text-xs leading-relaxed">Category · Service · For · Price · (not used) · Note · Minimum</div>
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-gray-500">
           <li>For is men, women or both. Leave Price empty for an open price, and put the lowest allowed amount in Minimum.</li>
+          <li>The 5th column used to be the Prime price. It is ignored now: Prime is a % per category.</li>
           <li>A service that already exists in that category is updated, not duplicated.</li>
           <li>New categories are created automatically.</li>
         </ul>
         <button className="text-sm text-violet-700" onClick={download}>Download a template</button>
-        <textarea className="min-h-40 w-full rounded-xl border border-gray-300 p-3 font-mono text-sm" placeholder={'Hair Treatment\tScalp Detox\tboth\t1200\t1080'} value={text} onChange={(e) => { setText(e.target.value); setMsg('') }} />
+        <textarea className="min-h-40 w-full rounded-xl border border-gray-300 p-3 font-mono text-sm" placeholder={'Hair Treatment\tScalp Detox\tboth\t1200'} value={text} onChange={(e) => { setText(e.target.value); setMsg('') }} />
         {text.trim() && (
           <div className="space-y-1 text-sm">
             <div><b>{parsed.rows.length}</b> rows ready · {plan.added} new · {plan.updated} {plan.updated === 1 ? 'update' : 'updates'}{plan.newCats > 0 && ` · ${plan.newCats} new ${plan.newCats === 1 ? 'category' : 'categories'}`}</div>
@@ -271,6 +293,40 @@ function ImportSheet({ open, onClose, categories, services }: { open: boolean; o
           {run.isPending ? 'Importing…' : `Import ${parsed.rows.length || ''} services`}
         </Button>
         {parsed.errors.length > 0 && <p className="text-xs text-gray-500">Fix the lines above to enable the import. Nothing is saved until every line is valid.</p>}
+      </div>
+    </Sheet>
+  )
+}
+
+// Which Prime discount each category gets: Hair, Skin or None. The percentages are in Settings.
+function GroupsSheet({ open, onClose, categories }: { open: boolean; onClose: () => void; categories: Category[] }) {
+  const qc = useQueryClient()
+  const rules = usePrimeRules().data
+  const [error, setError] = useState('')
+  const set = useMutation({
+    mutationFn: async (v: { id: string; g: PrimeGroup }) => {
+      const { error } = await supabase.from('service_categories').update({ prime_group: v.g }).eq('id', v.id)
+      if (error) throw new Error(error.message)
+    },
+    onSuccess: () => { setError(''); void qc.invalidateQueries({ queryKey: ['catalogue'] }) },
+    onError: (e: Error) => setError(e.message),
+  })
+  return (
+    <Sheet open={open} onClose={onClose} title="Prime discount by category" full>
+      <div className="space-y-3">
+        <p className="text-sm text-gray-600">
+          Prime members get Hair {rules?.hair ?? 10}% or Skin {rules?.skin ?? 20}% off, and {rules?.product ?? 10}% off products,
+          when the bill is above {rupees(rules?.minBill ?? 25000)}. Packages never get it. Change the percentages in Settings.
+        </p>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="overflow-hidden rounded-2xl border bg-white">
+          {categories.map((c) => (
+            <div key={c.id} className="flex items-center justify-between gap-3 border-b px-4 py-2 last:border-b-0">
+              <span className="min-w-0 text-sm">{c.name}{c.gender !== 'both' && <span className="text-gray-400"> · {c.gender}</span>}</span>
+              <GroupPicker value={c.prime_group} disabled={set.isPending} onChange={(g) => set.mutate({ id: c.id, g })} />
+            </div>
+          ))}
+        </div>
       </div>
     </Sheet>
   )

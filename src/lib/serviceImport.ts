@@ -1,5 +1,6 @@
 // Parses pasted rows (from Excel/Sheets or a CSV) into services.
-// Columns: Category, Service, For (men/women/both), Price, Prime price, Note, Minimum.
+// Columns: Category, Service, For (men/women/both), Price, (old Prime price, ignored), Note, Minimum.
+// Prime is now a percentage per category (see 0017_no_stacked_offers.sql); the 5th column is kept so old sheets still paste.
 // Price blank = open price; Minimum (optional) only applies to open prices.
 export type Gender = 'men' | 'women' | 'both'
 
@@ -76,7 +77,7 @@ export function parseServiceRows(text: string): ParseResult {
 }
 
 export const TEMPLATE_CSV = [
-  'Category,Service,For,Price,Prime price,Note,Minimum',
-  'Hair Treatment,Scalp Detox,both,1200,1080,,',
+  'Category,Service,For,Price,(not used),Note,Minimum',
+  'Hair Treatment,Scalp Detox,both,1200,,,',
   'Hair Color - Global,Global Color - Fashion Shade,women,,,"4,000 onwards",4000',
 ].join('\n')

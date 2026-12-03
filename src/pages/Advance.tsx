@@ -10,7 +10,8 @@ interface Row { id: string; staff_id: string; business_date: string; amount: num
 
 export default function Advance() {
   const qc = useQueryClient()
-  const { staff, isManager } = useAuth()
+  const { staff, can } = useAuth()
+  const forOthers = can('advance_others')
   const team = useTeam()
   const [who, setWho] = useState(staff?.id ?? '')
   const [amount, setAmount] = useState('')
@@ -28,14 +29,14 @@ export default function Advance() {
   const nameOf = (id: string) => team.data?.find((t) => t.id === id)?.name || 'Staff'
 
   const save = useMutation({
-    mutationFn: () => rpc('add_advance', { p_staff: isManager ? who : staff!.id, p_amount: toPaise(Number(amount)), p_paid_from: paidFrom, p_note: note || null }),
+    mutationFn: () => rpc('add_advance', { p_staff: forOthers ? who : staff!.id, p_amount: toPaise(Number(amount)), p_paid_from: paidFrom, p_note: note || null }),
     onSuccess: () => { setAmount(''); setNote(''); setConfirming(false); void qc.invalidateQueries({ queryKey: ['advances'] }) },
     onError: (e: Error) => { setError(e.message); setConfirming(false) },
   })
 
   return (
     <Screen title="Salary advance" back={<BackLink to="/more" />}>
-      {isManager ? (
+      {forOthers ? (
         <label className="block text-sm">Staff
           <select className={inputCls} value={who} onChange={(e) => setWho(e.target.value)}>
             {team.data?.map((t) => <option key={t.id} value={t.id}>{t.name || t.email}</option>)}
@@ -69,7 +70,7 @@ export default function Advance() {
       <Sheet open={confirming} onClose={() => setConfirming(false)} title="Confirm advance">
         <div className="space-y-1 text-center">
           <div className="text-4xl font-extrabold">{rupees(toPaise(Number(amount || 0)))}</div>
-          <div className="text-gray-600">to {isManager ? nameOf(who) : 'you'} · {paidFrom === 'drawer' ? 'from drawer cash' : paidFrom === 'upi' ? 'by GPay' : 'paid by owner'}</div>
+          <div className="text-gray-600">to {forOthers ? nameOf(who) : 'you'} · {paidFrom === 'drawer' ? 'from drawer cash' : paidFrom === 'upi' ? 'by GPay' : 'paid by owner'}</div>
         </div>
         <Button className="mt-5" disabled={save.isPending} onClick={() => save.mutate()}>Confirm</Button>
       </Sheet>

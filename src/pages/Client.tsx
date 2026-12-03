@@ -14,7 +14,7 @@ interface LedgerRow { id: string; created_at: string; type: string; amount: numb
 export default function ClientPage() {
   const { id } = useParams()
   const qc = useQueryClient()
-  const { isManager } = useAuth()
+  const { can } = useAuth()
   const client = useQuery({
     queryKey: ['client', id],
     queryFn: async () => (await supabase.from('clients').select('*').eq('id', id!).single()).data as Client,
@@ -86,9 +86,9 @@ export default function ClientPage() {
         </div>
         <Button disabled={collect.isPending || !(Number(cash) || Number(upi))} onClick={() => confirm(`Collect ${rupees(toPaise(Number(cash || 0) + Number(upi || 0)))}?`) && collect.mutate()}>Collect</Button>
       </Card>
-      {isManager && (
+      {can('adjust_due') && (
         <Card className="space-y-3">
-          <div className="font-semibold">Manager</div>
+          <div className="font-semibold">Dues and Prime</div>
           <div className="grid grid-cols-2 gap-3">
             <input className={inputCls} inputMode="numeric" placeholder="Adjust ₹ (− to reduce due)" value={adj} onChange={(e) => setAdj(e.target.value.replace(/[^\d-]/g, ''))} />
             <input className={inputCls} placeholder="Reason" value={adjReason} onChange={(e) => setAdjReason(e.target.value)} />

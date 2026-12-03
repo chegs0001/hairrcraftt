@@ -2,6 +2,10 @@
 export const rupees = (paise: number) =>
   '₹' + new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(Math.round(paise / 100))
 
+// Like rupees(), but keeps paise when there are any (₹1,093.25), for totals that must match exactly.
+export const rupeesExact = (paise: number) =>
+  '₹' + new Intl.NumberFormat('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(paise / 100)
+
 export const toPaise = (rupeesInput: number) => Math.round(rupeesInput * 100)
 
 export const shortDate = (d: string | Date) =>

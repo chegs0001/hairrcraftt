@@ -13,7 +13,7 @@ interface Summary {
 
 export default function CloseDay() {
   const qc = useQueryClient()
-  const { staff, isManager, isAdmin } = useAuth()
+  const { staff, isAdmin, can } = useAuth()
   const branches = useBranches()
   const [branch, setBranch] = useState(staff?.branch_id ?? '')
   const [countedIn, setCountedIn] = useState('')
@@ -59,7 +59,7 @@ export default function CloseDay() {
 
   return (
     <Screen title="Close day" back={<BackLink to="/more" />}>
-      {isManager && (
+      {can('other_salon') && (
         <select className={inputCls} value={branch} onChange={(e) => setBranch(e.target.value)}>
           {branches.data?.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
         </select>
@@ -94,7 +94,7 @@ export default function CloseDay() {
           {s.closed ? (
             <Card className="space-y-2">
               <div className="font-semibold text-green-700">Day closed</div>
-              {isManager && <Button className="bg-gray-900" onClick={() => reopen.mutate()}>Reopen day</Button>}
+              {can('reopen_day') && <Button className="bg-gray-900" onClick={() => reopen.mutate()}>Reopen day</Button>}
             </Card>
           ) : (
             <>
@@ -104,10 +104,12 @@ export default function CloseDay() {
                 <label className="block text-sm">Counted cash (₹)
                   <input className={`${inputCls} text-2xl`} inputMode="numeric" value={countedIn} onChange={(e) => setCountedIn(e.target.value.replace(/\D/g, ''))} />
                 </label>
-                <div className={`text-lg font-bold ${diff === 0 ? 'text-green-700' : 'text-red-600'}`}>
-                  {diff === 0 ? 'Matches' : diff < 0 ? `Short ${rupees(-diff)}` : `Extra ${rupees(diff)}`}
-                </div>
-                {diff !== 0 && <input className={inputCls} placeholder="Note explaining the difference (required)" value={note} onChange={(e) => setNote(e.target.value)} />}
+                {countedIn === ''
+                  ? <p className="text-sm text-gray-500">Count the notes and coins in the drawer and enter the total.</p>
+                  : <div className={`text-lg font-bold ${diff === 0 ? 'text-green-700' : 'text-red-600'}`}>
+                      {diff === 0 ? 'Matches' : diff < 0 ? `Short ${rupees(-diff)}` : `Extra ${rupees(diff)}`}
+                    </div>}
+                {countedIn !== '' && diff !== 0 && <input className={inputCls} placeholder="Note explaining the difference (required)" value={note} onChange={(e) => setNote(e.target.value)} />}
               </Card>
             </>
           )}

@@ -5,7 +5,7 @@ import AddProduct from '../components/AddProduct'
 import AddService from '../components/AddService'
 import ClientCard from '../components/ClientCard'
 import { ActionBar, BackLink, Button, Card, GhostButton, inputCls, Screen, Sheet } from '../components/ui'
-import { rpc, useClientCard, useTeam } from '../lib/api'
+import { rpc, useTeam } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { rupees } from '../lib/format'
 import { supabase } from '../lib/supabase'
@@ -17,7 +17,8 @@ export default function VisitDetail() {
   const { id } = useParams()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const { staff, isManager } = useAuth()
+  const { staff, can } = useAuth()
+  const anyLine = can('edit_others_lines')
   const team = useTeam()
   const [adding, setAdding] = useState(false)
   const [addingProduct, setAddingProduct] = useState(false)
@@ -34,7 +35,6 @@ export default function VisitDetail() {
       return { visit: v.data as unknown as Visit, lines: (l.data ?? []) as VisitLine[] }
     },
   })
-  const card = useClientCard(data?.visit.clients)
   const refresh = () => qc.invalidateQueries({ queryKey: visitKey(id) })
   const run = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
@@ -66,8 +66,8 @@ export default function VisitDetail() {
         <div key={sid} className="space-y-2">
           <h2 className="text-sm font-semibold text-gray-500">{nameOf(sid)}{sid === staff?.id && ' (you)'}</h2>
           {ls.map((l) => {
-            const mine = isManager || l.created_by === (staff?.auth_user_id ?? '')
-            const onLine = isManager || l.visit_line_staff.some((s) => s.staff_id === staff?.id)
+            const mine = anyLine || l.created_by === (staff?.auth_user_id ?? '')
+            const onLine = anyLine || l.visit_line_staff.some((s) => s.staff_id === staff?.id)
             return (
               <Card key={l.id} className={l.done_at ? 'border-green-300 bg-green-50' : ''}>
                 <div className="flex items-start gap-3">
@@ -116,9 +116,9 @@ export default function VisitDetail() {
         </>
       )}
 
-      <AddService open={adding} onClose={() => setAdding(false)} visitId={visit.id} clientId={visit.client_id} isPrime={!!card.data?.card?.prime_until} />
+      <AddService open={adding} onClose={() => setAdding(false)} visitId={visit.id} clientId={visit.client_id} />
 
-      <AddProduct open={addingProduct} onClose={() => setAddingProduct(false)} visitId={visit.id} branchId={visit.branch_id} isPrime={!!card.data?.card?.prime_until} />
+      <AddProduct open={addingProduct} onClose={() => setAddingProduct(false)} visitId={visit.id} branchId={visit.branch_id} />
 
       <HelperSheet line={helperFor} onClose={() => setHelperFor(null)}
         team={(team.data ?? []).filter((t) => t.branch_id === visit.branch_id)}

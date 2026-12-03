@@ -3,6 +3,7 @@ import { useState } from 'react'
 import SalonTabs from '../components/SalonTabs'
 import { BackLink, Button, Card, inputCls, Screen, Sheet } from '../components/ui'
 import { rpc } from '../lib/api'
+import { STOCK_ENABLED } from '../lib/features'
 import { rupees, shortDate } from '../lib/format'
 import { supabase } from '../lib/supabase'
 
@@ -43,7 +44,7 @@ export default function Bills() {
         </Card>
       ))}
       <Sheet open={!!target} onClose={() => setTarget(null)} title={`Void ${target?.bill_no ?? ''}?`}>
-        <p className="mb-3 text-sm text-gray-600">Paid money is refunded in the day's cash, the client's due goes back to what it was, and any products return to stock. The bill number stays on record.</p>
+        <p className="mb-3 text-sm text-gray-600">Paid money is refunded in the day's cash, the client's due goes back to what it was{STOCK_ENABLED ? ', and any products return to stock' : ''}. The bill number stays on record.</p>
         <input className={inputCls} placeholder="Reason (required)" value={reason} onChange={(e) => setReason(e.target.value)} />
         {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
         <Button className="mt-4 bg-red-600" disabled={!reason.trim() || voidIt.isPending} onClick={() => voidIt.mutate()}>Void bill</Button>

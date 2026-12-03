@@ -25,8 +25,8 @@ const clients = [
   { id: ids.test, phone: '9000000002', name: 'Test Client', gender: null, birthday: null, notes: null },
 ]
 const categories = [
-  { id: uid(100), name: 'Haircut', gender: 'men', sort: 0 }, { id: uid(101), name: 'Facial', gender: 'both', sort: 1 },
-  { id: uid(102), name: 'Hair Color - Global', gender: 'women', sort: 2 },
+  { id: uid(100), name: 'Haircut', gender: 'men', sort: 0, prime_group: 'hair' }, { id: uid(101), name: 'Facial', gender: 'both', sort: 1, prime_group: 'skin' },
+  { id: uid(102), name: 'Hair Color - Global', gender: 'women', sort: 2, prime_group: 'hair' },
 ]
 const services = [
   { id: ids.svc1, category_id: uid(100), name: 'Haircut', gender: 'men', standard_price: 25000, prime_price: null, min_price: null, unit_label: null, price_hint: null, is_package: false, active: true, sort: 0 },
@@ -37,8 +37,8 @@ const products = [{ id: ids.prod1, name: 'L\'Oreal Shampoo 250ml', sku: 'LS250',
 const lineStaff = (s) => [{ staff_id: s, share: 1 }]
 const lines = [
   { id: ids.line1, visit_id: ids.visit, kind: 'service', item_id: ids.svc1, name: 'Haircut', qty: 1, list_price: 25000, price: 25000, net_price: null, flagged: false, flag_reason: null, status: 'active', done_at: now, created_by: ids.riya, visit_line_staff: lineStaff(ids.riya) },
-  { id: ids.line2, visit_id: ids.visit, kind: 'service', item_id: ids.svc2, name: 'CleanUp', qty: 1, list_price: 48000, price: 40000, net_price: null, flagged: true, flag_reason: 'Regular client', status: 'active', done_at: null, created_by: ids.riya, visit_line_staff: [{ staff_id: ids.riya, share: 0.5 }, { staff_id: ids.aman, share: 0.5 }] },
-  { id: ids.line3, visit_id: ids.visit, kind: 'product', item_id: ids.prod1, name: 'L\'Oreal Shampoo 250ml', qty: 1, list_price: 49500, price: 49500, net_price: null, flagged: false, flag_reason: null, status: 'active', done_at: now, created_by: ids.aman, visit_line_staff: lineStaff(ids.aman) },
+  { id: ids.line2, visit_id: ids.visit, kind: 'service', item_id: ids.svc2, name: 'CleanUp', qty: 1, list_price: 60000, price: 50000, net_price: null, flagged: true, flag_reason: 'Regular client', status: 'active', done_at: null, created_by: ids.riya, visit_line_staff: [{ staff_id: ids.riya, share: 0.5 }, { staff_id: ids.aman, share: 0.5 }] },
+  { id: ids.line3, visit_id: ids.visit, kind: 'product', item_id: ids.prod1, name: 'L\'Oreal Shampoo 250ml', qty: 1, list_price: 55000, price: 55000, net_price: null, flagged: false, flag_reason: null, status: 'active', done_at: now, created_by: ids.aman, visit_line_staff: lineStaff(ids.aman) },
 ]
 const visit = { id: ids.visit, branch_id: ids.hc1, client_id: ids.meera, status: 'open', business_date: today, created_at: now, clients: clients[0],
   branches: { code: 'HC1' }, visit_lines: lines.map((l) => ({ id: l.id, status: l.status, done_at: l.done_at, kind: l.kind })) }
@@ -56,7 +56,7 @@ const line = (id, staffId, name, over = {}) => ({ id, run_id: ids.run, staff_id:
 const payroll_lines = [line(ids.pl1, ids.riya, 'Riya Sharma'), line(uid(82), ids.aman, 'Aman Gupta', { net_pay: 0, carry_out: 350000, advances: 900000, incentive: 0 })]
 const settings = [
   ['incentive_multiple', 3], ['incentive_rate_pct', 5], ['incentive_gate_paise', 25000000], ['grace_minutes', 15], ['required_hours', 9], ['half_day_pct', 50],
-  ['min_hours_for_half_day', 2], ['geofence_default_m', 100], ['geofence_max_accuracy_m', 150], ['prime_fee_paise', 80000], ['birthday_discount_pct', 20],
+  ['min_hours_for_half_day', 2], ['geofence_default_m', 100], ['geofence_max_accuracy_m', 150], ['prime_fee_paise', 80000], ['birthday_discount_pct', 20], ['prime_hair_pct', 10], ['prime_skin_pct', 20], ['prime_product_pct', 10], ['prime_min_bill_paise', 25000],
   ['prime_validity_days', 365], ['selfie_retention_days', 90],
 ].map(([key, value]) => ({ key, value }))
 
@@ -71,6 +71,8 @@ export const tables = {
   stock_movements: [{ id: uid(110), created_at: now, branch_id: ids.hc1, type: 'purchase', qty: 6, note: 'Opening stock', products: { name: 'L\'Oreal Shampoo 250ml' } }],
   staff_terms: [{ id: uid(111), staff_id: ids.riya, monthly_salary: 1200000, weekly_off_day: 1, effective_from: '2026-01-01' }],
   memberships: [], leaves: [], holidays: [],
+  role_permissions: ['dashboard', 'reports', 'flags', 'attendance_all', 'void_bill', 'adjust_due', 'reopen_day', 'manage_expenses', 'advance_others', 'backdate', 'edit_others_lines', 'other_salon', 'services', 'staff']
+    .flatMap((perm) => [{ role: 'manager', perm, allowed: !['reports', 'void_bill'].includes(perm) }, { role: 'member', perm, allowed: perm === 'flags' }]),
 }
 
 const gridRow = (s, status, extra = {}) => ({ staff_id: s.id, name: s.name, branch_id: s.branch_id, date: today, status, in_at: now, out_at: null, worked_minutes: null, short_minutes: 0, auto_closed: false, corrected: false, in_photo: null, out_photo: null, in_accuracy: 20, ...extra })

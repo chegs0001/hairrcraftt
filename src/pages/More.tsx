@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useAuth } from '../lib/auth'
+import { STOCK_ENABLED } from '../lib/features'
 import { GhostButton, Screen } from '../components/ui'
 
 const Chevron = () => (
@@ -24,7 +25,18 @@ const Row = ({ to, label }: { to: string; label: string }) => (
 )
 
 export default function More() {
-  const { isManager, isAdmin, signOut } = useAuth()
+  const { isManager, isAdmin, can, signOut } = useAuth()
+  const manage = [
+    can('dashboard') && <Row key="d" to="/dashboard" label="Dashboard" />,
+    can('flags') && <Row key="f" to="/flags" label="Flags" />,
+    can('reports') && <Row key="r" to="/reports" label="Reports" />,
+    can('attendance_all') && <Row key="a" to="/attendance" label="Attendance (all staff)" />,
+    can('services') && <Row key="s" to="/services" label="Services and prices" />,
+    can('services') && <Row key="p" to="/products" label="Products" />,
+    STOCK_ENABLED && isManager && <Row key="k" to="/stock" label="Stock" />,
+    can('void_bill') && <Row key="b" to="/bills" label="Bills (void)" />,
+    can('staff') && <Row key="t" to="/staff" label="Staff" />,
+  ].filter(Boolean)
   return (
     <Screen title="More">
       <Group title="My work">
@@ -35,21 +47,10 @@ export default function More() {
         <Row to="/attendance/me" label="My attendance" />
         <Row to="/payslips" label="My payslips" />
       </Group>
-      {isManager && (
-        <Group title="Manager">
-          <Row to="/dashboard" label="Dashboard" />
-          <Row to="/flags" label="Flags" />
-          <Row to="/reports" label="Reports" />
-          <Row to="/attendance" label="Attendance (all staff)" />
-          <Row to="/services" label="Services and prices" />
-          <Row to="/products" label="Products" />
-          <Row to="/stock" label="Stock" />
-          <Row to="/bills" label="Bills (void)" />
-          <Row to="/staff" label="Staff" />
-        </Group>
-      )}
+      {manage.length > 0 && <Group title="Manage">{manage}</Group>}
       {isAdmin && (
         <Group title="Admin">
+          <Row to="/permissions" label="Who can do what" />
           <Row to="/payroll" label="Payroll" />
           <Row to="/salons" label="Salons" />
           <Row to="/settings" label="Settings" />

@@ -13,7 +13,8 @@ interface Expense { id: string; amount: number; category: string; title: string;
 
 export default function ExpensePage() {
   const qc = useQueryClient()
-  const { staff, isManager } = useAuth()
+  const { staff, can } = useAuth()
+  const anyExpense = can('manage_expenses')
   const [editing, setEditing] = useState<Expense | null>(null)
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState('')
@@ -35,7 +36,7 @@ export default function ExpensePage() {
     mutationFn: async () => {
       const paise = toPaise(Number(amount))
       if (editing) {
-        const reason = isManager ? prompt('Reason for the change (needed only if the day is closed)') ?? '' : null
+        const reason = anyExpense ? prompt('Reason for the change (needed only if the day is closed)') ?? '' : null
         return rpc('edit_expense', { p_id: editing.id, p_amount: paise, p_category: category, p_title: title, p_paid_from: paidFrom, p_reason: reason })
       }
       let path: string | null = null
@@ -50,7 +51,7 @@ export default function ExpensePage() {
     onError: (e: Error) => { setError(e.message); setConfirming(false) },
   })
   const remove = useMutation({
-    mutationFn: (e: Expense) => rpc('void_expense', { p_id: e.id, p_reason: isManager ? prompt('Reason (needed only if the day is closed)') ?? '' : null }),
+    mutationFn: (e: Expense) => rpc('void_expense', { p_id: e.id, p_reason: anyExpense ? prompt('Reason (needed only if the day is closed)') ?? '' : null }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['expenses'] }),
     onError: (e: Error) => setError(e.message),
   })
@@ -97,7 +98,7 @@ export default function ExpensePage() {
             </div>
             <div className="text-right">
               <div className="font-semibold">{rupees(e.amount)}</div>
-              {(isManager || e.created_by === staff?.auth_user_id) && (
+              {(anyExpense || e.created_by === staff?.auth_user_id) && (
                 <div className="flex gap-3 text-sm">
                   <button className="py-1 text-violet-700" onClick={() => { setEditing(e); setAmount(String(e.amount / 100)); setCategory(e.category); setTitle(e.title); setPaidFrom(e.paid_from) }}>Edit</button>
                   <button className="py-1 text-red-600" onClick={() => confirm('Remove this expense?') && remove.mutate(e)}>Remove</button>

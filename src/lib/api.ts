@@ -64,6 +64,19 @@ export const useBirthdayPct = () =>
       Number((await supabase.from('settings').select('value').eq('key', 'birthday_discount_pct').maybeSingle()).data?.value ?? 20),
   })
 
+// Prime discount rates (percent) and the bill size it starts above (paise). See 0017_no_stacked_offers.sql.
+export const usePrimeRules = () =>
+  useQuery({
+    queryKey: ['prime-rules'],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data } = await supabase.from('settings').select('key,value')
+        .in('key', ['prime_hair_pct', 'prime_skin_pct', 'prime_product_pct', 'prime_min_bill_paise'])
+      const m = Object.fromEntries((data ?? []).map((r) => [r.key, Number(r.value)]))
+      return { hair: m.prime_hair_pct ?? 10, skin: m.prime_skin_pct ?? 20, product: m.prime_product_pct ?? 10, minBill: m.prime_min_bill_paise ?? 25000 }
+    },
+  })
+
 export const useProducts = () =>
   useQuery({
     queryKey: ['products'],
@@ -71,8 +84,9 @@ export const useProducts = () =>
     queryFn: async () => (await supabase.from('products').select('*').order('name')).data as import('./types').Product[],
   })
 
-export const useStock = (branch: string | null) =>
+export const useStock = (branch: string | null, enabled = true) =>
   useQuery({
     queryKey: ['stock', branch],
+    enabled,
     queryFn: () => rpc<import('./types').StockRow[]>('stock_levels', { p_branch: branch }),
   })

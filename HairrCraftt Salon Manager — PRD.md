@@ -84,6 +84,8 @@ There are two roles: **Manager** (the owner, plus anyone the owner promotes) and
 | See other staff's numbers, salon totals, reports, flags | No | Yes |
 | Prices, products, stock, staff, salaries, settings, payroll | No | Yes |
 
+**Admin and switchable powers.** On top of the two roles there is the **Admin** (the owner). The admin can do everything, and in More → *Who can do what* switches each of these powers on or off separately for Managers and for Staff: Dashboard, Reports, Flags, Everyone's attendance (incl. holidays, leave and corrections), Void a bill, Client dues and Prime, Reopen a closed day, Edit anyone's expenses, Salary advance for others, Enter past days, Change others' services, Both salons, Services and prices (incl. products), Staff. The defaults match the table above (managers have all of them, staff none). These stay admin-only: payroll and salaries, approvals, owner cash and float, salons, settings, the audit log, and roles. The server enforces every switch, not just the screens; changes apply the next time a person opens the app.
+
 **Branches**
 
 - Each team member belongs to one home salon; a manager can switch between salons or view both combined.
@@ -131,11 +133,23 @@ Any team member can bill. The billing screen shows:
 | Lines by staff | Each service/product, who did it, price, flag icon if below list price |
 | Subtotal | Sum of lines |
 | Bill discount (optional) | Amount or %, reason required, flagged; spread across lines in proportion to their value |
-| Prime membership (optional) | "Sell Prime" adds the yearly fee as a line; prime prices then apply to this same visit |
+| Prime membership (optional) | "Sell Prime" adds the yearly fee as a line; the Prime discount then applies to this same visit |
 | Previous dues | Client's outstanding balance from either salon |
 | **Total payable** | Subtotal − discount + membership fee + previous dues |
 | Payment | Cash amount and GPay amount (either or both); GPay optionally takes the last 4 digits of the UPI reference |
 | Balance | If paid < total payable, the difference becomes the client's new due |
+
+**Discounts and offers.** The bill shows, per line, the full price struck out and why it is lower (a staff price cut with its reason, and the offer applied to that line), and the totals list Full price, Price cuts by staff, and the one bill discount separately.
+
+| Kind | When | How much |
+| --- | --- | --- |
+| Prime discount | Client has active Prime, or Prime is sold on this bill, and the bill is above ₹250 | % off each line by its category: hair services 10%, skin services 20%, products 10% (rates in Settings; each category is set to Hair, Skin or None on the Services screen; packages never) |
+| Package offer | Pre-bridal / grooming packages | Fixed package price |
+| Birthday | On the client's birthday, automatically | Birthday % (default 20%) off services, not products or packages |
+| Extra discount | Staff enter ₹ or % at billing | Any amount up to the bill; flagged to the owner |
+| Price cut on a line | Staff charge below the list or minimum price | Needs a reason; flagged |
+
+**One discount per bill; offers are never combined.** On the client's birthday the birthday discount is used, also for Prime members (instead of the Prime discount). Otherwise a Prime member gets the Prime discount. A staff extra discount replaces the offer only when it is bigger. Price cuts on single lines are separate and always flagged.
 
 On **Close bill**, one server function: assigns the next bill number, freezes all lines, applies the discount split, records payments, updates the client's due ledger, reduces stock and writes staff credit. A closed bill cannot be edited by team members.
 
@@ -152,7 +166,7 @@ After closing, a **Send on WhatsApp** button opens WhatsApp with a text receipt 
 
 - Sold only at billing; fee and validity come from settings (default validity 365 days from the bill date).
 - Existing prime members are entered manually by a manager with their start and expiry dates.
-- Active membership switches every service to its prime price in both salons. Services without a prime price use the standard price.
+- An active membership gives the Prime discount at billing in both salons (see 4.4). Lines are always added at the normal price.
 - Renewal before expiry extends from the old expiry date; the client card shows "Expires in 12 days" when under 30 days.
 
 ### 4.7 Cancelling a visit

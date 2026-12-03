@@ -49,6 +49,7 @@ export interface Category {
   name: string
   gender: 'men' | 'women' | 'both'
   sort: number
+  prime_group: 'hair' | 'skin' | 'none'   // which Prime discount % its services get
 }
 
 export interface Service {
@@ -101,6 +102,7 @@ export interface Bill {
   bill_no: string
   subtotal: number
   discount: number
+  discount_reason: string | null
   membership_fee: number
   previous_due: number
   total_payable: number

@@ -15,10 +15,11 @@ const greeting = () => {
 }
 
 export default function Home() {
-  const { staff, isManager, isAdmin } = useAuth()
+  const { staff, isAdmin, can } = useAuth()
+  const tile = isAdmin || !can('dashboard') ? (can('flags') ? 'flags' : null) : 'dashboard'
   const salon = useBranches().data?.find((b) => b.id === staff?.branch_id)
   const flags = useQuery({
-    queryKey: ['flag-count'], enabled: isManager,
+    queryKey: ['flag-count'], enabled: can('flags'),
     queryFn: async () => (await supabase.from('flags').select('id', { count: 'exact', head: true }).is('seen_at', null)).count ?? 0,
   })
   const open = useQuery({
@@ -40,8 +41,8 @@ export default function Home() {
       <Link to="/visit/new" className="flex min-h-16 w-full items-center justify-center rounded-2xl bg-violet-600 text-lg font-bold text-white shadow-sm active:bg-violet-700">+ New visit</Link>
       <div className="grid grid-cols-2 gap-3">
         <Link to="/visits" className="block"><Card className="h-full"><div className="text-sm text-gray-500">Open visits</div><div className="text-3xl font-bold">{open.data ?? '…'}</div></Card></Link>
-        {isManager && (
-          <Link to={isAdmin ? '/flags' : '/dashboard'} className="block"><Card className="h-full"><div className="text-sm text-gray-500">{isAdmin ? 'Flags' : 'Dashboard'}</div>
+        {tile && (
+          <Link to={`/${tile}`} className="block"><Card className="h-full"><div className="text-sm text-gray-500">{tile === 'flags' ? 'Flags' : 'Dashboard'}</div>
             <div className={`text-lg font-bold ${flags.data ? 'text-red-600' : 'text-green-700'}`}>{flags.data ? `${flags.data} new flag${flags.data > 1 ? 's' : ''}` : 'All clear'}</div></Card></Link>
         )}
       </div>

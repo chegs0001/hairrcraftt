@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { rpc, useProducts, useStock } from '../lib/api'
+import { STOCK_ENABLED } from '../lib/features'
 import { rupees, toPaise } from '../lib/format'
 import { fuzzyFilter } from '../lib/search'
 import type { Product } from '../lib/types'
@@ -8,12 +9,12 @@ import { Button, inputCls, Sheet } from './ui'
 
 const REASONS = ['Regular client', 'Combo', 'Damaged pack', 'Other']
 
-export default function AddProduct({ open, onClose, visitId, branchId, isPrime }: {
-  open: boolean; onClose: () => void; visitId: string; branchId: string; isPrime: boolean
+export default function AddProduct({ open, onClose, visitId, branchId }: {
+  open: boolean; onClose: () => void; visitId: string; branchId: string
 }) {
   const qc = useQueryClient()
   const products = useProducts()
-  const stock = useStock(branchId)
+  const stock = useStock(branchId, STOCK_ENABLED)
   const [q, setQ] = useState('')
   const [picked, setPicked] = useState<Product | null>(null)
   const [price, setPrice] = useState('')
@@ -22,7 +23,7 @@ export default function AddProduct({ open, onClose, visitId, branchId, isPrime }
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
 
-  const listOf = (p: Product) => (isPrime && p.prime_price !== null ? p.prime_price : p.selling_price)
+  const listOf = (p: Product) => p.selling_price   // Prime is a % discount at billing
   const qtyOf = (p: Product) => stock.data?.find((s) => s.product_id === p.id)?.qty ?? 0
   const below = !!picked && price !== '' && toPaise(Number(price)) < listOf(picked)
   const close = () => { setPicked(null); setQ(''); setError(''); onClose() }
@@ -43,7 +44,7 @@ export default function AddProduct({ open, onClose, visitId, branchId, isPrime }
       {picked ? (
         <div className="space-y-4">
           <button className="text-sm text-violet-700" onClick={() => setPicked(null)}>‹ All products</button>
-          <p className={`text-sm ${qtyOf(picked) <= 0 ? 'font-medium text-red-600' : 'text-gray-500'}`}>In stock here: {qtyOf(picked)}</p>
+          {STOCK_ENABLED && <p className={`text-sm ${qtyOf(picked) <= 0 ? 'font-medium text-red-600' : 'text-gray-500'}`}>In stock here: {qtyOf(picked)}</p>}
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-sm">Price (₹)
               <input className={inputCls} inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} />
@@ -74,7 +75,7 @@ export default function AddProduct({ open, onClose, visitId, branchId, isPrime }
           {list.map((p) => (
             <button key={p.id} className="flex min-h-12 w-full items-center justify-between gap-2 border-b py-2 text-left"
               onClick={() => { setPicked(p); setPrice(String(listOf(p) / 100)); setQty('1'); setReason('') }}>
-              <span>{p.name}<span className={`ml-2 text-xs ${qtyOf(p) <= 0 ? 'text-red-600' : 'text-gray-400'}`}>{qtyOf(p)} left</span></span>
+              <span>{p.name}{STOCK_ENABLED && <span className={`ml-2 text-xs ${qtyOf(p) <= 0 ? 'text-red-600' : 'text-gray-400'}`}>{qtyOf(p)} left</span>}</span>
               <span className="text-sm text-gray-500">{rupees(listOf(p))}</span>
             </button>
           ))}

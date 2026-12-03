@@ -10,9 +10,9 @@ import { Button, inputCls, Sheet } from './ui'
 
 const REASONS = ['Regular client', 'Combo', 'Correction', 'Other']
 
-interface Props { open: boolean; onClose: () => void; visitId: string; clientId: string; isPrime: boolean }
+interface Props { open: boolean; onClose: () => void; visitId: string; clientId: string }
 
-export default function AddService({ open, onClose, visitId, clientId, isPrime }: Props) {
+export default function AddService({ open, onClose, visitId, clientId }: Props) {
   const qc = useQueryClient()
   const { staff } = useAuth()
   const cat = useCatalogue()
@@ -34,7 +34,7 @@ export default function AddService({ open, onClose, visitId, clientId, isPrime }
 
   const catName = (id: string) => cat.data?.categories.find((c) => c.id === id)?.name ?? ''
   const priceLabel = (s: Service) =>
-    s.standard_price !== null ? rupees(isPrime && s.prime_price !== null ? s.prime_price : s.standard_price)
+    s.standard_price !== null ? rupees(s.standard_price)
       : s.price_hint ?? (s.min_price != null ? `from ${rupees(s.min_price)}` : 'Open price')
   const searching = q.trim().length > 0
   // While typing: one list ranked by how well each service matches (typos allowed). Otherwise grouped by category.
@@ -55,7 +55,7 @@ export default function AddService({ open, onClose, visitId, clientId, isPrime }
   return (
     <Sheet open={open} onClose={close} title={picked ? picked.name : 'Add service'} full={!picked}>
       {picked ? (
-        <PricePanel service={picked} visitId={visitId} clientId={clientId} isPrime={isPrime}
+        <PricePanel service={picked} visitId={visitId} clientId={clientId}
           onBack={() => setPicked(null)}
           onAdded={() => { void qc.invalidateQueries({ queryKey: ['visit', visitId] }); close() }} />
       ) : (
@@ -103,12 +103,12 @@ export default function AddService({ open, onClose, visitId, clientId, isPrime }
   )
 }
 
-function PricePanel({ service, visitId, clientId, isPrime, onBack, onAdded }: {
-  service: Service; visitId: string; clientId: string; isPrime: boolean; onBack: () => void; onAdded: () => void
+function PricePanel({ service, visitId, clientId, onBack, onAdded }: {
+  service: Service; visitId: string; clientId: string; onBack: () => void; onAdded: () => void
 }) {
   const open = service.standard_price === null
   // open price: the minimum (if set) plays the part of the list price
-  const listPaise = open ? service.min_price ?? 0 : isPrime && service.prime_price !== null ? service.prime_price : service.standard_price!
+  const listPaise = open ? service.min_price ?? 0 : service.standard_price!
   const [price, setPrice] = useState(open ? '' : String(listPaise / 100))
   const [qty, setQty] = useState('1')
   const [reason, setReason] = useState('')

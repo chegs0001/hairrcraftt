@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './lib/auth'
+import { STOCK_ENABLED } from './lib/features'
+import type { Perm } from './lib/permissions'
 import Attendance from './pages/Attendance'
 import MyAttendance from './pages/MyAttendance'
 import Dashboard from './pages/Dashboard'
@@ -30,11 +32,17 @@ import Pending from './pages/Pending'
 import Privacy from './pages/Privacy'
 import Salons from './pages/Salons'
 import Settings from './pages/Settings'
+import Permissions from './pages/Permissions'
 import StaffPage from './pages/Staff'
 
 function ManagerOnly({ children }: { children: ReactNode }) {
   const { isManager } = useAuth()
   return isManager ? children : <Navigate to="/" replace />
+}
+
+function Allowed({ perm, children }: { perm: Perm; children: ReactNode }) {
+  const { can } = useAuth()
+  return can(perm) ? children : <Navigate to="/" replace />
 }
 
 function AdminOnly({ children }: { children: ReactNode }) {
@@ -62,21 +70,22 @@ export default function App() {
       <Route path="/advance" element={<Advance />} />
       <Route path="/close-day" element={<CloseDay />} />
       <Route path="/attendance/me" element={<MyAttendance />} />
-      <Route path="/attendance" element={<ManagerOnly><Attendance /></ManagerOnly>} />
-      <Route path="/dashboard" element={<ManagerOnly><Dashboard /></ManagerOnly>} />
-      <Route path="/flags" element={<ManagerOnly><Flags /></ManagerOnly>} />
-      <Route path="/reports" element={<ManagerOnly><Reports /></ManagerOnly>} />
+      <Route path="/attendance" element={<Allowed perm="attendance_all"><Attendance /></Allowed>} />
+      <Route path="/dashboard" element={<Allowed perm="dashboard"><Dashboard /></Allowed>} />
+      <Route path="/flags" element={<Allowed perm="flags"><Flags /></Allowed>} />
+      <Route path="/reports" element={<Allowed perm="reports"><Reports /></Allowed>} />
       <Route path="/payroll" element={<AdminOnly><Payroll /></AdminOnly>} />
       <Route path="/payslips" element={<Payslips />} />
       <Route path="/payslip/:id" element={<Payslip />} />
-      <Route path="/products" element={<ManagerOnly><Products /></ManagerOnly>} />
-      <Route path="/stock" element={<ManagerOnly><Stock /></ManagerOnly>} />
-      <Route path="/bills" element={<ManagerOnly><Bills /></ManagerOnly>} />
+      <Route path="/products" element={<Allowed perm="services"><Products /></Allowed>} />
+      {STOCK_ENABLED && <Route path="/stock" element={<ManagerOnly><Stock /></ManagerOnly>} />}
+      <Route path="/bills" element={<Allowed perm="void_bill"><Bills /></Allowed>} />
       <Route path="/more" element={<More />} />
-      <Route path="/services" element={<ManagerOnly><ServicesAdmin /></ManagerOnly>} />
-      <Route path="/staff" element={<ManagerOnly><StaffPage /></ManagerOnly>} />
+      <Route path="/services" element={<Allowed perm="services"><ServicesAdmin /></Allowed>} />
+      <Route path="/staff" element={<Allowed perm="staff"><StaffPage /></Allowed>} />
       <Route path="/salons" element={<AdminOnly><Salons /></AdminOnly>} />
       <Route path="/settings" element={<AdminOnly><Settings /></AdminOnly>} />
+      <Route path="/permissions" element={<AdminOnly><Permissions /></AdminOnly>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
     </Layout>
