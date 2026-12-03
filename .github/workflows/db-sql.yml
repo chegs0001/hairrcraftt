@@ -45,6 +45,10 @@ jobs:
           select '0016 permissions     : ' || (to_regclass('public.role_permissions') is not null);
           select '0017 prime offers    : ' || exists (select 1 from information_schema.columns where table_schema='public' and table_name='service_categories' and column_name='prime_group');
           select 'open visits now      : ' || count(*) from public.visits where status = 'open';
+          select 'category             : ' || prime_group || ' | ' || name || ' | ' || gender
+            from public.service_categories
+           where exists (select 1 from information_schema.columns where table_name = 'service_categories' and column_name = 'prime_group')
+           order by prime_group, name;
           SQL
       - name: Apply migrations
         if: env.MODE == 'apply'
